@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `release --superseded-by` and `upload-sbom --supersedes` help and output no longer say the
+  old version is archived; they say it is marked deprecated and linked to its successor.
+
 ## [4.12.0] - 2026-11-16
 
 ### Removed

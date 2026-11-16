@@ -1083,7 +1083,7 @@ def _resolve_signature_inputs(
     default=None,
     help=(
         "Version number superseded by this upload (e.g. v1.0). "
-        "Archives the old version and links them."
+        "Links them and marks the old version deprecated."
     ),
 )
 @click.option(

@@ -46,7 +46,7 @@ RELEASE_ANYWAY_REASON_MAX = 2000
     "superseded_by",
     default=None,
     help="Version number of the successor version (e.g. v1.1). "
-         "Records succession and archives this version. Only valid with deprecated/end_of_life.",
+         "Records succession. Only valid with deprecated/end_of_life.",
 )
 @click.option(
     "--release-anyway",
@@ -147,7 +147,7 @@ def set_release_state(
             if superseded_by:
                 if state.lower() == "deprecated":
                     console.print(
-                        f"[cyan]Superseded by:[/cyan] {superseded_by} (version archived)\n"
+                        f"[cyan]Superseded by:[/cyan] {superseded_by} (version deprecated)\n"
                     )
                 else:
                     console.print(

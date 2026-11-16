@@ -258,7 +258,7 @@ craevidence upload-sbom
   [--fail-untrusted]          # Exit 22 unless signature verification is trusted
   [--sbomqs-check]           # Pre-upload BSI TR-03183-2 v2 score via sbomqs binary
   [--fail-on-score <0-100>]  # Exit 14 if sbomqs score is below this threshold (requires --sbomqs-check)
-  [--supersedes <version>]   # Version superseded by this upload (archives the old version)
+  [--supersedes <version>]   # Version superseded by this upload (marks it deprecated)
   [--kernel-config <path>]   # Linux kernel .config for CVE filtering
   [--firmware <path>]        # Firmware binary to extract embedded kernel .config from
   # CRA classification
@@ -1034,8 +1034,7 @@ problem blocked the release, or not confirmed by the server. When the response
 includes `coverage_gaps`, they are listed under "Recorded with the release".
 
 When `--state deprecated` is used with `--superseded-by`, the old version is
-also archived (marked as replaced by the successor). Archiving does not occur
-for `end_of_life` state, even when `--superseded-by` is provided.
+marked as replaced by the successor. The CLI does not archive versions.
 
 ## `scan`
 
