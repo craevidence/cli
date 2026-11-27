@@ -460,10 +460,10 @@ class CRAEvidenceClient:
                 status_code=422,
             )
         if release_date:
-            import datetime
+            from datetime import date
 
             try:
-                datetime.date.fromisoformat(release_date)
+                date.fromisoformat(release_date)
             except ValueError:
                 raise APIError(
                     message=f"release_date must be in YYYY-MM-DD format, got '{release_date}'.",
@@ -635,10 +635,10 @@ class CRAEvidenceClient:
                 status_code=422,
             )
         if release_date:
-            import datetime
+            from datetime import date
 
             try:
-                datetime.date.fromisoformat(release_date)
+                date.fromisoformat(release_date)
             except ValueError:
                 raise APIError(
                     message=f"release_date must be in YYYY-MM-DD format, got '{release_date}'.",
@@ -1263,10 +1263,10 @@ class CRAEvidenceClient:
                 status_code=422,
             )
         if release_date:
-            import datetime
+            from datetime import date
 
             try:
-                datetime.date.fromisoformat(release_date)
+                date.fromisoformat(release_date)
             except ValueError:
                 raise APIError(
                     message=f"release_date must be in YYYY-MM-DD format, got '{release_date}'.",
