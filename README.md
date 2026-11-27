@@ -63,8 +63,8 @@ craevidence check . --fail-on known-exploited
 By default, matching and enrichment can use network data sources. For a
 no-network run, `craevidence check --sbom sbom.cdx.json --offline` uses only the
 supplied JSON SBOM and a compatible local Grype database. It does not generate
-an SBOM, use OSV.dev, or query live KEV/EPSS feeds; it also disables the
-`sbomqs` quality options. The detailed
+an SBOM, use OSV.dev, or query live KEV/EPSS feeds. It rejects the
+`sbomqs` quality options with exit 2. The detailed
 [local command reference](https://github.com/craevidence/cli/blob/main/docs/local-commands.md#check)
 explains cache requirements, coverage, report fields and exit codes.
 

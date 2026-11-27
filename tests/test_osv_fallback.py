@@ -45,6 +45,16 @@ def test_api_query_unversioned_purl_keeps_version() -> None:
     assert api == {"package": {"purl": "pkg:pypi/urllib3"}, "version": "1.0"}
 
 
+def test_osv_reports_missing_certificate_before_sending_a_query(monkeypatch, tmp_path):
+    """A certificate setup failure must reach the scan error handler before any request."""
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+    monkeypatch.setattr(httpx.Client, "send", lambda *args, **kwargs: pytest.fail("sent request"))
+    component = Component(name="acme", version="1.0", purl="pkg:pypi/acme@1.0")
+
+    with pytest.raises(OSVClientError, match=r"Could not configure the OSV\.dev client"):
+        OSVClient().query_components([component])
+
+
 @pytest.mark.parametrize("version", ["1", "2"])
 def test_query_batch_skips_a_single_bad_purl(monkeypatch, version) -> None:
     # OSV 400s a whole batch if any identifier is malformed. One bad purl must

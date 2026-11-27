@@ -1389,6 +1389,7 @@ def _run_check(args):
         ("malformed PEM", "SSLError"),
         ("regular file as parent", "NotADirectoryError"),
         ("invalid proxy port", "InvalidURL"),
+        ("SOCKS proxy without transport", "SOCKS proxy support is unavailable"),
     ],
 )
 def test_check_reports_feed_client_setup_as_unavailable(
@@ -1397,7 +1398,12 @@ def test_check_reports_feed_client_setup_as_unavailable(
     """A local setup failure must be distinguishable from a failed network request."""
     _install_fake_scanner(monkeypatch, [_critical_finding()])
     ca_bundle = tmp_path / "ca-bundle.pem"
-    if setting == "invalid proxy port":
+    if setting == "SOCKS proxy without transport":
+        import sys
+
+        monkeypatch.setitem(sys.modules, "socksio", None)
+        monkeypatch.setenv("ALL_PROXY", "socks5://127.0.0.1:1080")
+    elif setting == "invalid proxy port":
         monkeypatch.setenv("HTTPS_PROXY", "http://localhost:badport")
     else:
         if setting != "missing CA file":
@@ -1429,15 +1435,16 @@ def test_check_reports_feed_client_setup_as_unavailable(
     assert "first-epss" not in report["sources_consulted"]
 
 
+@pytest.mark.parametrize("error_type", [RuntimeError, ImportError])
 def test_check_does_not_hide_unexpected_enrichment_programming_error(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, error_type
 ):
     """Catches broad exception handling that would mislabel a code bug as feed outage."""
     _install_fake_scanner(monkeypatch, [_critical_finding()])
     message = "unexpected enrichment programming error"
 
     def fail_unexpectedly(*args, **kwargs):
-        raise RuntimeError(message)
+        raise error_type(message)
 
     monkeypatch.setattr(check_module, "fetch_kev_catalog", enrich.fetch_kev_catalog)
     monkeypatch.setattr(httpx, "Client", fail_unexpectedly)
@@ -1446,7 +1453,7 @@ def test_check_does_not_hide_unexpected_enrichment_programming_error(
 
     result = _run_check(["--sbom", str(sbom)])
 
-    assert isinstance(result.exception, RuntimeError)
+    assert isinstance(result.exception, error_type)
     assert str(result.exception) == message
 
 

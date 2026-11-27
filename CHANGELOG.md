@@ -16,11 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Local checks reject nested report destinations before scanning, avoiding partial output.
-- Local checks return exit 30 when a requested KEV decision or minimum SBOM score lacks the required evidence.
+- **BREAKING:** Local checks return exit 30 when a requested KEV decision or minimum
+  SBOM score lacks the required evidence. A fully assessed scan with no CVE findings
+  can pass the KEV gate without a CISA feed.
+- Local JSON reports include `gate_reason`, `gate_notes` and, on findings,
+  `known_exploited_sources`.
+- The OSV fallback retains hardware and other context-only components in the inventory
+  and queries eligible software packages.
 - Hardware CSV upload errors identify the affected row and column when available.
-
 - `release --superseded-by` and `upload-sbom --supersedes` help and output no longer say the
   old version is archived; they say it is marked deprecated and linked to its successor.
+
+### Fixed
+
+- Local checks report unavailable vulnerability feeds when the HTTP client cannot
+  use the configured certificate bundle or proxy. A failed OSV fallback reports a
+  scan error.
 
 ## [4.12.0] - 2026-11-16
 

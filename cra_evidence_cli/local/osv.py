@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import httpx
 
+from cra_evidence_cli.local.enrich import new_feed_client
 from cra_evidence_cli.local.models import (
     Component,
     CoverageSource,
@@ -97,7 +98,11 @@ class OSVClient:
         # which is not a declared dependency, so the no-key OSV.dev fallback must
         # not assume it. OSV.dev serves these queries fine over HTTP/1.1.
         try:
-            with httpx.Client(timeout=self.timeout) as client:
+            feed = new_feed_client(self.timeout, source="OSV.dev")
+        except httpx.TransportError as exc:
+            raise OSVClientError(str(exc)) from exc
+        try:
+            with feed as client:
                 for batch in self._batches(queries):
                     batch_findings, batch_skipped = self._query_batch(client, batch)
                     findings.extend(batch_findings)
