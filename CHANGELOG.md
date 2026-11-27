@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Hardware CSV upload errors identify the affected row and column when available.
 - `release --superseded-by` and `upload-sbom --supersedes` help and output no longer say the
   old version is archived; they say it is marked deprecated and linked to its successor.
 

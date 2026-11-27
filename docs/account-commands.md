@@ -461,46 +461,81 @@ of detail, SBOM build metadata and signature.
 
 ## `upload-hbom`
 
-Upload a Hardware Bill of Materials. Provide **either** an existing CycloneDX
-HBOM with `--file`, **or** a components CSV with `--csv` (parsed and built into
-a CycloneDX HBOM server-side). The two are mutually exclusive; exactly one is
-required.
+Upload a hardware inventory as a CycloneDX HBOM file or a CSV parts list.
+These inputs are mutually exclusive. The command records hardware components;
+it does not scan them for software vulnerabilities. Use an SBOM for software
+vulnerability checks.
 
+```bash
+# Upload an existing CycloneDX JSON HBOM
+craevidence upload-hbom --product controller --version 1.2.3 --file supplier-hbom.json
+
+# Build an HBOM from a CSV exported or maintained by your team
+craevidence upload-hbom --product controller --version 1.2.3 --csv parts.csv
 ```
-# Upload an existing CycloneDX HBOM JSON
-craevidence upload-hbom --product my-product --version 1.2.3 --file hbom.json
 
-# Build an HBOM from a components CSV (maintain parts.csv in your repo)
-craevidence upload-hbom --product my-product --version 1.2.3 --csv parts.csv
+Example `parts.csv`:
+
+```csv
+name,manufacturer,part_number,revision,bom_ref
+Connectivity module,Example Devices,CM-200,B,connectivity-module
+Main controller,Example Devices,MCU-1,A,main-controller
 ```
 
-The CSV uses the canonical HBOM schema (download the template from a version's
-HBOM tab → **CSV template**, or `GET …/hboms/csv-template`). Only `name` is
-required; per-component firmware is captured via the `firmware_version` /
-`firmware_purl` / `has_firmware` / `firmware_updateable` columns. Invalid rows
-are reported per-row and nothing is uploaded until they are fixed.
+Download the CSV template from the version's **HBOM** tab using **CSV
+ template**, or from `GET …/hboms/csv-template`. Only `name` is required.
+Optional columns can record firmware details, including `firmware_version`,
+`firmware_purl`, `has_firmware`, and `firmware_updateable`. Keep a part's
+`bom_ref` stable when you reuse it in maintained inventories. The server
+validates CSV rows before storing the HBOM; correct any reported input errors
+before retrying.
+
+A short Markdown note can accompany the structured parts list as supporting
+technical documentation. It is stored as a document, not parsed into hardware
+components. For example, save this as `hardware-notes.md`:
+
+```markdown
+# Controller 1.2.3 hardware notes
+
+- Assembly revision: B
+- Parts list: parts.csv
+- Firmware evidence: firmware.cdx.json
+- Change in this version: connectivity module revision B
+- Supplier details still to confirm: [record open questions]
+```
+
+Upload it separately:
+
+```bash
+craevidence upload-document --product controller --version 1.2.3 \
+  --type technical_documentation --file hardware-notes.md
+```
+
+The document is supporting evidence. It does not establish that listed parts
+or firmware were present in a built or shipped unit.
+
+For an existing product and version, pass `--no-create-version` if the command
+must not create a missing version. Product creation is disabled by default;
+`--create-product` requires `--target-markets`.
 
 ```
 craevidence upload-hbom
   --product <slug-or-id>
   --version <version-number>
-  (--file <path> | --csv <path>)   # exactly one; mutually exclusive
-  [--create-product]         # Create the product if missing (default: disabled; requires --target-markets)
-  [--no-create-version]      # Disable auto-creation of version (creation is on by default)
-  # CRA classification
+  (--file <path> | --csv <path>)
+  [--create-product]         # Requires --target-markets
+  [--no-create-version]      # Disable automatic version creation
   [--category default|important_class_i|important_class_ii|critical]
-  [--subcategory <value>]    # CRA Annex III/IV subcategory; auto-derives --category
+  [--subcategory <value>]
   [--product-type software|hardware|mixed]
   [--cra-role manufacturer|importer|distributor]
-  [--product-group <name>]   # Assign to a product group
-  # CI metadata (auto-detected in most CI environments)
+  [--product-group <name>]
   [--commit <sha>]
   [--branch <name>]
   [--pipeline-id <id>]
   [--repository <url-or-name>]
   [--repo-path <subdir>]
   [--no-ci-detect]
-  # Version metadata (applied on version creation only)
   [--release-notes <text>]
   [--release-date <YYYY-MM-DD>]
   [--external-url <url>]

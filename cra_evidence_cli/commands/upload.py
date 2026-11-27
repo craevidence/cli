@@ -314,7 +314,8 @@ def format_output(data: dict, output_format: str, verbose: bool = False) -> None
         table.add_row("Document Type", humanize_identifier(data["doc_type"]))
 
     if data.get("component_count") is not None:
-        table.add_row("Packages", str(data["component_count"]))
+        label = "Hardware components" if artifact_type == "hbom" else "Packages"
+        table.add_row(label, str(data["component_count"]))
 
     if data.get("vulnerability_count") is not None:
         table.add_row("Vulnerabilities", str(data["vulnerability_count"]))
@@ -335,8 +336,6 @@ def format_output(data: dict, output_format: str, verbose: bool = False) -> None
         if component_repo:
             table.add_row("Component repository", component_repo)
 
-    # Per-component split: a CycloneDX SBOM upload that contains hardware
-    # components also produces a companion HBOM artifact (and vice-versa).
     companion = data.get("companion_artifact")
     if companion:
         table.add_row("", "")
@@ -1659,14 +1658,14 @@ def upload_sbom(
     "--file",
     "file_path",
     required=False,
-    type=click.Path(exists=True, path_type=Path),
-    help="Path to an existing CycloneDX HBOM JSON file (mutually exclusive with --csv)",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Path to a CycloneDX HBOM JSON or components CSV file (mutually exclusive with --csv)",
 )
 @click.option(
     "--csv",
     "csv_path",
     required=False,
-    type=click.Path(exists=True, path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help=(
         "Path to a components CSV (canonical HBOM schema). The CSV is parsed "
         "and built into a CycloneDX HBOM server-side. Mutually exclusive with "
@@ -1850,16 +1849,19 @@ def upload_hbom(
         console.print(f"[red]Error:[/red] {e}")
         sys.exit(e.exit_code)
 
-    # Exactly one of --file / --csv is required (mirrors upload-sbom exclusivity).
-    if bool(file_path) == bool(csv_path):
-        msg = (
-            "Provide exactly one of --file (an existing HBOM JSON) or "
-            "--csv (a components CSV)."
-        )
-        raise click.UsageError(
-            msg
-        )
-    upload_path = file_path or csv_path
+    if file_path is not None and csv_path is None:
+        upload_path = file_path
+        if not upload_path.name.lower().endswith((".json", ".csv")):
+            msg = "Expected a .json or .csv filename."
+            raise click.BadParameter(msg, param_hint="--file")
+    elif csv_path is not None and file_path is None:
+        upload_path = csv_path
+        if not upload_path.name.lower().endswith(".csv"):
+            msg = "Expected a .csv filename."
+            raise click.BadParameter(msg, param_hint="--csv")
+    else:
+        msg = "Provide exactly one of --file or --csv."
+        raise click.UsageError(msg)
 
     # Validate CRA classification consistency
     category, subcategory = validate_classification(category, subcategory)
@@ -1912,13 +1914,50 @@ def upload_hbom(
             )
         )
 
+        artifact_id = data.get("artifact_id") if isinstance(data, dict) else None
+        if not isinstance(artifact_id, str) or not artifact_id.strip():
+            msg = (
+                "The HBOM upload response is missing an artifact ID. "
+                "Check the version's HBOM list before retrying."
+            )
+            raise APIError(msg)
         format_output(data, output_format, verbose)
 
     except CRAEvidenceError as e:
-        console.print(f"[red]Error:[/red] {clarify_upload_error(str(e))}")
+        console.print(f"[red]Error:[/red] {escape(clarify_upload_error(str(e)))}")
+        if isinstance(e, APIError) and e.error_code == "hbom_csv_invalid":
+            _print_hbom_csv_errors(e)
         if hasattr(e, "request_id") and e.request_id:
-            console.print(f"[dim]Request ID: {e.request_id}[/dim]")
+            console.print(f"[dim]Request ID: {escape(e.request_id)}[/dim]")
         sys.exit(e.exit_code)
+
+
+def _print_hbom_csv_errors(error: APIError) -> None:
+    details = error.error_details if isinstance(error.error_details, dict) else {}
+    rows = details.get("row_errors")
+    if not isinstance(rows, list):
+        rows = []
+    shown = 0
+    for issue in rows:
+        if not isinstance(issue, dict):
+            continue
+        row = issue.get("row")
+        message = issue.get("message")
+        if type(row) is not int or row < 0 or not isinstance(message, str) or not message.strip():
+            continue
+        location = "Header" if row == 0 else f"Data row {row}"
+        column = issue.get("column")
+        if isinstance(column, str) and column:
+            location += f", column {column}"
+        console.print(f"{location}: {message}", markup=False)
+        shown += 1
+    if not rows or shown < len(rows):
+        console.print("Some CSV error details were unavailable. Check the HBOM CSV template.")
+    if (
+        details.get("row_errors_truncated") is True
+        and "errors were omitted" not in str(error).lower()
+    ):
+        console.print("Additional row errors were omitted.")
 
 
 @click.command("upload-vex")
