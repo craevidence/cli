@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from cra_evidence_cli.engine import (
     EngineIdentity,
     EngineInspection,
     engine_installation_message,
+    grype_environment,
     inspect_engine,
 )
 from cra_evidence_cli.exceptions import ScanEngineUnavailable
@@ -31,14 +33,23 @@ from cra_evidence_cli.local.version_applicability import InvalidPurlEpoch, class
 class GrypeLocalScanner:
     """Small Grype wrapper for the local no-key scan."""
 
-    def __init__(self, cache_dir: str | None = None, timeout: int = 300) -> None:
+    def __init__(
+        self,
+        cache_dir: str | None = None,
+        timeout: int = 300,
+        offline: bool = False,
+    ) -> None:
         self.cache_dir = cache_dir or os.getenv("GRYPE_DB_CACHE_DIR")
         self.timeout = timeout
+        self.offline = offline
         self._inspection: EngineInspection | None = None
 
     def _engine_inspection(self) -> EngineInspection:
         if self._inspection is None:
-            self._inspection = inspect_engine()
+            self._inspection = (
+                inspect_engine(offline=True, cache_dir=self.cache_dir)
+                if self.offline else inspect_engine()
+            )
         return self._inspection
 
     @property
@@ -86,19 +97,36 @@ class GrypeLocalScanner:
             return "unknown"
 
     def get_db_metadata(self) -> dict[str, Any] | None:
-        env = {**os.environ, "GRYPE_DB_AUTO_UPDATE": "false"}
-        # Point grype at this scanner's cache dir so the reported build date
-        # reflects the DB we actually manage, not grype's global default.
-        if self.cache_dir:
-            env["GRYPE_DB_CACHE_DIR"] = self.cache_dir
         try:
-            result = subprocess.run(  # noqa: S603
-                [self.path, "db", "status", "--output", "json"],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                env=env,
-            )
+            with grype_environment(
+                offline=self.offline, cache_dir=self.cache_dir
+            ) as settings:
+                if settings is None:
+                    env = {
+                        **os.environ,
+                        "GRYPE_DB_AUTO_UPDATE": "false",
+                    }
+                    if self.cache_dir:
+                        env["GRYPE_DB_CACHE_DIR"] = self.cache_dir
+                    command = [self.path, "db", "status", "--output", "json"]
+                else:
+                    config_path, env = settings
+                    command = [
+                        self.path,
+                        "-c",
+                        str(config_path),
+                        "db",
+                        "status",
+                        "--output",
+                        "json",
+                    ]
+                result = subprocess.run(  # noqa: S603
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    env=env,
+                )
             if result.returncode != 0:
                 return None
             data = json.loads(result.stdout)
@@ -123,22 +151,30 @@ class GrypeLocalScanner:
             "--add-cpes-if-none",
             "--by-cve",
         ]
-        env = {
-            **os.environ,
-            "GRYPE_CHECK_FOR_APP_UPDATE": "false",
-        }
-        # An explicit GRYPE_DB_AUTO_UPDATE from the caller's environment (for
-        # example "false" on an air-gapped runner) must stay in force, so the
-        # auto-update default is only applied when the variable is absent.
-        env.setdefault("GRYPE_DB_AUTO_UPDATE", "true")
         try:
-            result = subprocess.run(  # noqa: S603
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-                env=env,
-            )
+            with grype_environment(
+                offline=self.offline, cache_dir=self.cache_dir
+            ) as settings:
+                if settings is None:
+                    env = {
+                        **os.environ,
+                        "GRYPE_CHECK_FOR_APP_UPDATE": "false",
+                    }
+                    # An explicit caller setting wins for ordinary online checks.
+                    env.setdefault("GRYPE_DB_AUTO_UPDATE", "true")
+                    if self.cache_dir:
+                        env["GRYPE_DB_CACHE_DIR"] = self.cache_dir
+                    command = cmd
+                else:
+                    config_path, env = settings
+                    command = [self.path, "-c", str(config_path), *cmd[1:]]
+                result = subprocess.run(  # noqa: S603
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    env=env,
+                )
         except subprocess.TimeoutExpired as exc:
             message = "Grype scan timed out"
             raise ScanEngineUnavailable(message) from exc
@@ -168,7 +204,14 @@ class GrypeLocalScanner:
                 "an invalid RPM PURL epoch"
             )
             partial_detail = f"{partial_detail}; {local_detail}" if partial_detail else local_detail
-        metadata = self.get_db_metadata()
+        descriptor = _scan_descriptor(document)
+        if descriptor and "db_built" in descriptor:
+            metadata = {
+                "built": descriptor["db_built"],
+                "schema_version": descriptor.get("db_schema_version"),
+            }
+        else:
+            metadata = self.get_db_metadata()
         built = metadata.get("built") if metadata is not None else None
         freshness = grype_freshness_status(built if isinstance(built, str) else None, 30)
         freshness_detail = (
@@ -196,6 +239,7 @@ class GrypeLocalScanner:
             as_of=built if isinstance(built, str) and freshness != "unknown" else None,
             detail=detail,
             unassessed_packages=unassessed,
+            scan_descriptor=descriptor,
         )
 
     def _db_mtime_offline(self) -> str | None:
@@ -213,6 +257,36 @@ class GrypeLocalScanner:
         if not mtimes:
             return None
         return datetime.fromtimestamp(max(mtimes), UTC).date().isoformat()
+
+
+def _scan_descriptor(document: dict[str, Any]) -> dict[str, str] | None:
+    descriptor = document.get("descriptor")
+    if not isinstance(descriptor, dict) or descriptor.get("name") != "grype":
+        return None
+    receipt = {}
+    version = descriptor.get("version")
+    if isinstance(version, str) and version.strip():
+        receipt["version"] = version
+    database = descriptor.get("db")
+    status = database.get("status") if isinstance(database, dict) else None
+    if isinstance(status, dict) and status.get("valid") is True:
+        schema = status.get("schemaVersion")
+        if isinstance(schema, str) and schema.strip():
+            receipt["db_schema_version"] = schema
+        built = _date_text(status.get("built"))
+        if built is not None:
+            receipt["db_built"] = built
+        providers = database.get("providers")
+        kev = providers.get("kev") if isinstance(providers, dict) else None
+        if isinstance(kev, dict):
+            captured = _date_text(kev.get("captured"))
+            digest = kev.get("input")
+            if captured and isinstance(digest, str) and re.fullmatch(
+                r"(?:xxh64:[0-9a-f]{16}|sha256:[0-9a-f]{64})", digest
+            ):
+                receipt["kev_captured"] = captured
+                receipt["kev_input"] = digest
+    return receipt or None
 
 
 def parse_grype_output(raw: str) -> list[Finding]:

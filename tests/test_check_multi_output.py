@@ -226,6 +226,38 @@ def test_relative_report_alias_is_refused_before_check(monkeypatch, tmp_path):
     assert report.read_text() == "keep existing bytes"
 
 
+@pytest.mark.parametrize(
+    ("parent_option", "child_option"),
+    [
+        ("--json-output", "--sarif-output"),
+        ("--sarif-output", "--json-output"),
+    ],
+)
+def test_nested_report_destinations_are_refused_before_check(
+    monkeypatch, tmp_path, parent_option, child_option
+):
+    parent = tmp_path / "reports"
+    child = parent / "findings.sarif"
+    reached_check = False
+
+    def unexpected_check(**_kwargs):
+        nonlocal reached_check
+        reached_check = True
+        return _result()
+
+    res = _invoke(
+        monkeypatch,
+        tmp_path,
+        [parent_option, str(parent), child_option, str(child)],
+        run_check=unexpected_check,
+    )
+
+    assert res.exit_code == 2, res.output
+    assert "output paths must not contain one another" in res.output
+    assert not reached_check
+    assert not parent.exists()
+
+
 def test_symlink_loop_output_path_is_a_usage_error_before_check(monkeypatch, tmp_path):
     output = tmp_path / "loop.json"
     reached_check = False

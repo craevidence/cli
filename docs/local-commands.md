@@ -4,7 +4,8 @@ The commands below run fully client-side. They do not require a CRA Evidence
 account or an API key, and the `check`-family commands never contact CRA Evidence
 unless you pass an explicit opt-in flag (`code-check --upload` is the one
 exception: it sends the scan results to your CRA Evidence account and needs an
-API key). They use the network for vulnerability data and public datasets.
+API key). Most checks use the network for vulnerability data and public datasets;
+`check --offline` is the no-network exception.
 
 Back to the [README](../README.md).
 
@@ -21,6 +22,7 @@ the API client.
 
 ```
 craevidence check [PATH]
+  [--offline]                                        # supplied JSON SBOM and local Grype database only
   [--image <image-ref>]
   [--sbom <sbom.json>]
   [--baseline <previous-check.json>]
@@ -42,7 +44,60 @@ craevidence check [PATH]
   [--markdown-output <path>]                         # also write the Markdown report (any --output)
 ```
 
+### Offline SBOM check
+
+Use `--offline` when the runner must make no network requests during `check`:
+
+```bash
+craevidence check --sbom release.cdx.json --offline --strict --json-output check.json
+```
+
+Offline mode requires a supplied CycloneDX JSON or SPDX JSON file and a usable
+local CRA Evidence Grype engine with an existing compatible database built within
+120 hours. Set `GRYPE_DB_CACHE_DIR` to select a cache explicitly. The CLI uses its
+provisioned cache first, then the native Grype cache on Linux or macOS. It
+does not accept a directory, image, positional path, or `--sbom-output`; it does
+not generate or fetch an SBOM, call OSV.dev, or query live CISA KEV/FIRST EPSS.
+It rejects `--sbom-quality` and `--fail-on-score` because those require `sbomqs`.
+The command fails if the local engine or database cannot be used; it does not
+fall back to a network source. See [CI runner egress](ci-cd.md#ci-runner-egress)
+for container cache setup.
+
+Offline provenance records the exact supplied SBOM byte hash and marks the run
+offline. When the matcher returns them, it also records engine and database
+metadata. It does not hash or authenticate the database or SBOM publisher. The
+input hash is a receipt for the bytes scanned, not a signature.
+
+With `--strict`, an unavailable engine/database or incomplete, stale, or unknown
+local assessment exits 15. The intentionally skipped live enrichment does not
+alone fail strict mode. A fresh, provider-qualified positive KEV observation in
+the local Grype database can trigger `--fail-on known-exploited` (exit 17). For CVEs without a qualified positive, offline checks lack the complete live
+catalog required for a negative and return 30. Offline mode cannot run the
+score gate (14); its flags are rejected.
+
+Mixed hardware/software BOMs need a careful reading. Explicit CycloneDX types
+`container`, `device`, `cryptographic-asset`, and `data` remain in inventory but
+are excluded from OSV package queries. Grype receives the supplied mixed BOM unchanged.
+Other component types,
+including missing or unrecognized types, remain candidates for compatibility;
+firmware and driver components are not excluded solely by their names. If no
+software components are assessed, that is a scope gap, not evidence of no
+vulnerabilities: `--strict` exits 15, and a requested KEV gate may be
+inconclusive (30). A severity gate alone does not establish inventory
+completeness.
+
 Notes:
+- For a CI receipt, use `craevidence check --sbom release.cdx.json --json-output check.json`.
+  JSON provenance records the SHA-256 of the SBOM bytes used throughout the check, the parsed
+  format, its declared spec version when present, and a VEX digest when a VEX file was used.
+  When Grype returns its scan descriptor, `provenance.matcher` can also identify the engine
+  version and the database schema and build timestamp. These database fields are metadata.
+  The digest identifies the input bytes. Publisher authentication requires signature verification.
+- JSON local-check reports retain KEV source observations in
+  `findings[].known_exploited_sources` (`grype-db` or `cisa-kev`). The top-level `gate_reason`
+  explains exit 30, and `gate_notes` records relevant scope exclusions or source discrepancies.
+  These fields are additive to `craevidence.local_check.v1`; source freshness and gate
+  qualification remain separate from the recorded observation.
 - `--strict` fails when a consulted source is unavailable, stale, or has unknown freshness,
   and when Grype returns an incomplete vulnerability assessment. Missing or malformed KEV/EPSS
   publication dates and an unverifiable Grype database build date remain unknown; optional mode
@@ -74,7 +129,8 @@ Notes:
   an ID, without a package, cannot be matched and keep being reported as removed.
 - Packages Grype could not check: when Grype returns an incomplete assessment, every report
   lists the packages it named, grouped by reason code, with the next step for each reason.
-  The vulnerability counts do not cover these packages, and the lists never change the exit code.
+  The vulnerability counts do not cover these packages. Incomplete matching can make an
+  explicit KEV gate inconclusive.
   - Not checked for vulnerabilities: `unknown-package-version` (add the resolved version),
     `no-package-ecosystem` (give the package a typed purl or a CPE), `missing-distro` (add the
     package's actual operating-system distribution and release to the SBOM), and

@@ -93,6 +93,8 @@ def print_text_report(
     console.print(Text("Summary", style=STYLE_TITLE))
     console.print(_summary_text(data["components"]["count"], summary, _indicative_total(data)))
     _print_identifier_coverage(console, data)
+    for note in data.get("gate_notes", []):
+        console.print(Text(f"Gate note: {note}"))
     for line in _osv_partial_lines(data):
         console.print(line, style=STYLE_MUTED, markup=False)
     _print_unassessed(console, data)
@@ -162,6 +164,7 @@ def _text(data: dict[str, Any], verbose: bool = False, exit_code: int = 0) -> st
     lines.extend(_inventory_coverage_lines(data))
     lines.extend(_sbom_observation_lines(data, verbose))
     lines.extend(_sbom_graph_observation_lines(data, verbose))
+    lines.extend(f"Gate note: {note}" for note in data.get("gate_notes", []))
     lines.extend(
         [
             "",
@@ -487,6 +490,8 @@ def _not_reassessed_lines(baseline: dict[str, Any]) -> list[str]:
 
 def _exit_line(data: dict[str, Any], exit_code: int) -> str:
     # The JSON exit_note keeps its wording; the human report names the real cause.
+    if exit_code == 30 and data.get("gate_reason"):
+        return f"Exit 30: a selected gate was inconclusive. {data['gate_reason']}"
     if (
         exit_code == 15
         and data["provenance"].get("strict_failure") == "incomplete vulnerability assessment"
@@ -816,6 +821,8 @@ def _sarif(data: dict[str, Any], sbom_uri: str = "sbom.json") -> dict[str, Any]:
                     "inventoryCoverage": data.get("inventory_coverage"),
                     "sbomObservations": data.get("sbom_observations"),
                     "sbomGraphObservations": data.get("sbom_graph_observations"),
+                    "gateReason": data.get("gate_reason"),
+                    "gateNotes": data.get("gate_notes") or [],
                     "advisory": data["advisory"],
                 },
             }

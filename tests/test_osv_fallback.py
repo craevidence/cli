@@ -589,7 +589,89 @@ def test_invalid_rpm_epochs_are_local_skips_without_losing_siblings(monkeypatch,
     assert requests == (
         [{"queries": [{"package": {"purl": "pkg:pypi/valid@1"}}]}] if include_valid else []
     )
-    assert coverage.status == "partial"
+    assert coverage.status == ("partial" if include_valid else "skipped")
     assert coverage.detail == (
         "3 component occurrence(s) skipped locally: invalid or ambiguous RPM PURL epoch"
     )
+
+
+
+def test_osv_excludes_explicit_context_types_but_queries_software_children(monkeypatch) -> None:
+    requested = []
+    client_type = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requested.extend(item["package"]["purl"] for item in payload["queries"])
+        return httpx.Response(
+            200, json={"results": [{} for _ in payload["queries"]]}, request=request
+        )
+
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda *args, **kwargs: client_type(
+            *args, transport=httpx.MockTransport(handler), **kwargs
+        ),
+    )
+    components = [
+        Component(name="device", purl="pkg:generic/device@1", type="device"),
+        Component(name="firmware", purl="pkg:generic/fw@1", type="firmware"),
+        Component(name="platform", purl="pkg:generic/platform@1", type="platform"),
+        Component(name="driver", purl="pkg:generic/driver@1", type="device-driver"),
+        Component(name="legacy", purl="pkg:pypi/legacy@1"),
+        Component(name="future", purl="pkg:generic/future@1", type="future-kind"),
+    ]
+
+    findings, coverage = OSVClient().query_components(components)
+
+    assert findings == []
+    assert "pkg:generic/device@1" not in requested
+    assert set(requested) == {
+        "pkg:generic/fw@1", "pkg:generic/platform@1", "pkg:generic/driver@1",
+        "pkg:pypi/legacy@1", "pkg:generic/future@1",
+    }
+    assert coverage.status == "present"
+    assert "retained in inventory" in (coverage.detail or "")
+
+
+def test_osv_partial_when_only_some_software_components_have_purls(monkeypatch) -> None:
+    client_type = httpx.Client
+    def handler(request: httpx.Request) -> httpx.Response:
+        count = len(json.loads(request.content)["queries"])
+        return httpx.Response(200, json={"results": [{} for _ in range(count)]}, request=request)
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda *args, **kwargs: client_type(
+            *args, transport=httpx.MockTransport(handler), **kwargs
+        ),
+    )
+
+    _, coverage = OSVClient().query_components([
+        Component(name="with-id", purl="pkg:pypi/acme@1", type="library"),
+        Component(name="without-id", type="library"),
+        Component(name="physical", purl="pkg:generic/device@1", type="device"),
+    ])
+
+    assert coverage.status == "partial"
+    assert "1 software component(s) skipped" in (coverage.detail or "")
+    assert "context-only" not in (coverage.detail or "")
+
+
+
+def test_osv_skips_context_only_inventory_without_constructing_http_client(monkeypatch) -> None:
+    def forbidden_client(*args, **kwargs):
+        msg = "context-only inventory must not trigger an outbound OSV client"
+        raise AssertionError(msg)
+    monkeypatch.setattr(httpx, "Client", forbidden_client)
+
+    findings, coverage = OSVClient().query_components([
+        Component(name="device", purl="pkg:generic/device@1", type="device"),
+        Component(name="container", purl="pkg:oci/app@1", type="container"),
+        Component(name="data", purl="pkg:generic/dataset@1", type="data"),
+        Component(name="crypto", purl="pkg:generic/crypto@1", type="cryptographic-asset"),
+    ])
+
+    assert findings == []
+    assert coverage.status == "skipped"

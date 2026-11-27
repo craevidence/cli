@@ -19,14 +19,15 @@ users. Write for them.
 
 - Comments and docs describe what this CLI does. They do not describe the internals or
   limitations of any server it talks to.
-- Claims must match the code. Never state that the tool proves compliance. Network
-  behaviour as implemented: `check` never contacts CRA Evidence. By default it uses the
-  network: Grype for matching when it is installed (Grype may update its database),
-  OSV.dev as the fallback when Grype is absent or fails, and CISA KEV and FIRST EPSS for
-  enrichment. A pre-cached Grype database with `GRYPE_DB_AUTO_UPDATE=false` stops Grype
-  database updates; `check` still requests KEV and EPSS and may use the OSV fallback.
-  `check` has no `--offline` flag; `gemara` does. Update this paragraph and the README
-  in the same change when that behaviour changes.
+- Claims must match the code. Never state that the tool proves compliance. `check`
+  never contacts CRA Evidence. Online mode is the default: Grype matches when available
+  (and may update its database), OSV.dev is the fallback when Grype is unavailable or
+  fails, and CISA KEV and FIRST EPSS provide enrichment. `check --offline --sbom FILE`
+  instead accepts a supplied JSON SBOM and uses only the local Grype engine and its
+  existing database cache. It makes no network requests and has no OSV fallback or live
+  KEV/EPSS lookup. It does not generate an SBOM or run `sbomqs`; `--sbom-quality` and
+  `--fail-on-score` are rejected in offline mode. Keep this paragraph and README aligned
+  with the command implementation.
 - Keep every disclaimer as written: "not an audit", "exit 0 does not prove compliance"
   and "What this local snapshot cannot tell you". Do not weaken them.
 - Credentials come only from the environment. Never hardcode them, and mask API keys

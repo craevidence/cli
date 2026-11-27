@@ -13,6 +13,7 @@ from cra_evidence_cli.cli import cli
 from cra_evidence_cli.commands import check as check_module
 from cra_evidence_cli.engine import EngineIdentity, EngineInspection
 from cra_evidence_cli.exceptions import (
+    CRAEvidenceError,
     LicensePolicyExceeded,
     SbomqsThresholdExceeded,
     ScanEngineUnavailable,
@@ -112,10 +113,18 @@ def test_check_json_gate_error_goes_to_stderr(monkeypatch, tmp_path):
                 version="2.14.1",
                 severity="critical",
                 known_exploited=True,
+                known_exploited_sources=["cisa-kev"],
             )
         ],
         dimensions=[],
-        coverage=[],
+        coverage=[
+            CoverageSource(
+                "cisa-kev",
+                "present",
+                as_of=datetime.now(UTC).date().isoformat(),
+                catalog_complete=True,
+            )
+        ],
         provenance={"engine": "test"},
         attributions=[],
         sources_consulted=[],
@@ -240,7 +249,109 @@ def test_cve_alias_join_sets_known_exploited_before_kev_lookup():
     )
 
     assert finding.known_exploited is True
+    assert finding.known_exploited_sources == ["cisa-kev"]
     assert finding.epss_probability == 0.7
+
+
+def test_live_kev_miss_does_not_erase_matcher_positive():
+    finding = Finding(
+        id="CVE-2025-0001",
+        package="pkg",
+        version="1.0",
+        known_exploited=True,
+        known_exploited_sources=["grype-db"],
+    )
+
+    apply_cve_alias_enrichment([finding], kev_cves=set())
+
+    assert finding.known_exploited is True
+    assert finding.known_exploited_sources == ["grype-db"]
+
+
+def _stub_cisa_catalog(monkeypatch, payload):
+    original_client = httpx.Client
+
+    def client_factory(*, timeout, follow_redirects=False):
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(200, json=payload)
+        )
+        return original_client(
+            transport=transport,
+            timeout=timeout,
+            follow_redirects=follow_redirects,
+        )
+
+    monkeypatch.setattr(enrich.httpx, "Client", client_factory)
+
+
+def test_live_kev_negative_requires_nonempty_counted_complete_catalog(monkeypatch):
+    today = datetime.now(UTC).date().isoformat()
+    _stub_cisa_catalog(
+        monkeypatch,
+        {
+            "count": 1,
+            "dateReleased": today,
+            "vulnerabilities": [{"cveID": "CVE-2026-0001"}],
+        },
+    )
+
+    cves, source = enrich.fetch_kev_catalog()
+
+    assert cves == {"CVE-2026-0001"}
+    assert source.catalog_complete is True
+
+
+def test_live_kev_duplicate_cve_rows_cannot_support_negative(monkeypatch):
+    today = datetime.now(UTC).date().isoformat()
+    _stub_cisa_catalog(
+        monkeypatch,
+        {
+            "count": 2,
+            "dateReleased": today,
+            "vulnerabilities": [
+                {"cveID": "CVE-2026-0001"},
+                {"cveID": "CVE-2026-0001"},
+            ],
+        },
+    )
+
+    cves, source = enrich.fetch_kev_catalog()
+
+    assert cves == {"CVE-2026-0001"}
+    assert source.catalog_complete is False
+
+
+def test_live_kev_invalid_cve_row_is_rejected(monkeypatch):
+    _stub_cisa_catalog(
+        monkeypatch,
+        {
+            "count": 1,
+            "dateReleased": datetime.now(UTC).date().isoformat(),
+            "vulnerabilities": [{"cveID": "CVE-2026-invalid"}],
+        },
+    )
+
+    with pytest.raises(ValueError, match="must contain a CVE ID"):
+        enrich.fetch_kev_catalog()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"count": 0, "vulnerabilities": []},
+        {"count": 2, "vulnerabilities": [{"cveID": "CVE-2026-0001"}]},
+        {"vulnerabilities": [{"cveID": "CVE-2026-0001"}]},
+    ],
+    ids=["empty", "truncated", "missing-count"],
+)
+def test_live_kev_incomplete_catalog_cannot_support_negative(monkeypatch, payload):
+    _stub_cisa_catalog(
+        monkeypatch, {"dateReleased": datetime.now(UTC).date().isoformat(), **payload}
+    )
+
+    _, source = enrich.fetch_kev_catalog()
+
+    assert source.catalog_complete is False
 
 
 def test_cve_less_finding_keeps_unknown_kev_state():
@@ -899,9 +1010,266 @@ def test_fail_on_score_only_gates_when_sbomqs_ran():
     with pytest.raises(SbomqsThresholdExceeded) as exc:
         check_module._enforce_gate(below, None, False, fail_on_score=60)
     assert exc.value.exit_code == 14
-    # No sbomqs result -> the gate is skipped, never a silent pass/fail.
+    # A requested threshold without a measured score is inconclusive.
     missing = _result(provenance={})
-    check_module._enforce_gate(missing, None, False, fail_on_score=60)
+    with pytest.raises(CRAEvidenceError, match="sbomqs did not produce a score") as exc:
+        check_module._enforce_gate(missing, None, False, fail_on_score=60)
+    assert exc.value.exit_code == 30
+
+
+def test_score_zero_is_measured_and_keeps_existing_threshold_semantics():
+    zero = _result(provenance={"sbom_quality": {"score": 0.0}})
+    check_module._enforce_gate(zero, None, False, fail_on_score=0)
+    with pytest.raises(SbomqsThresholdExceeded) as exc:
+        check_module._enforce_gate(zero, None, False, fail_on_score=1)
+    assert exc.value.exit_code == 14
+
+
+def _current_kev_gate_result(*, findings=None, engine="grype-local", grype_status="present"):
+    today = datetime.now(UTC).date().isoformat()
+    result = _result(findings=findings, provenance={"engine": engine})
+    result.components = [Component(name="pkg", version="1.0", purl="pkg:pypi/pkg@1.0")]
+    result.coverage = [
+        CoverageSource(
+            "cisa-kev", "present", as_of=today, catalog_complete=True
+        )
+    ]
+    if engine == "grype-local":
+        result.coverage.append(CoverageSource("grype-db", grype_status, as_of=today))
+        result.unassessed_packages = (
+            []
+            if grype_status == "present"
+            else [
+                UnassessedPackage(
+                    name="pkg", version="1.0", purl="pkg:pypi/pkg@1.0", reason="matcher-error"
+                )
+            ]
+        )
+    elif engine == "osv-online":
+        result.coverage.append(CoverageSource("osv.dev", "present"))
+        result.unassessed_packages = []
+    return result
+
+
+def test_kev_gate_passes_only_with_fresh_complete_sources_and_matching_scope():
+    result = _current_kev_gate_result()
+
+    check_module._enforce_gate(result, "known-exploited", False)
+
+
+def test_kev_gate_can_use_complete_osv_component_queries():
+    result = _current_kev_gate_result(engine="osv-online")
+
+    check_module._enforce_gate(result, "known-exploited", False)
+
+
+def test_kev_gate_rejects_incomplete_osv_matching_coverage():
+    result = _current_kev_gate_result(engine="osv-online")
+    result.coverage[1].status = "partial"
+
+    with pytest.raises(CRAEvidenceError, match="OSV did not complete queries") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+def test_kev_gate_rejects_zero_assessed_scope():
+    result = _current_kev_gate_result()
+    result.components = []
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+
+    with pytest.raises(CRAEvidenceError, match="no assessed components") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+def test_kev_gate_reports_skipped_physical_only_software_scope():
+    result = _current_kev_gate_result(engine="none")
+    result.coverage = [
+        CoverageSource(
+            "cisa-kev",
+            "present",
+            as_of=datetime.now(UTC).date().isoformat(),
+            catalog_complete=True,
+        ),
+        CoverageSource("software-scope", "skipped", detail="No software components to scan."),
+    ]
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+
+    with pytest.raises(CRAEvidenceError, match="No software components to scan") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+@pytest.mark.parametrize("exclusion", ["vex", "ignore", "indicative"])
+def test_excluded_findings_do_not_require_a_kev_negative_source(exclusion):
+    result = _current_kev_gate_result()
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+    if exclusion == "vex":
+        result.suppressions = [{"vuln_id": "CVE-2026-0001"}]
+    elif exclusion == "ignore":
+        finding = _critical_finding()
+        finding.ignored_by_policy = True
+        result.findings = [finding]
+    else:
+        result.indicative_findings = [_critical_finding()]
+
+    check_module._enforce_gate(result, "known-exploited", False)
+
+
+def test_vex_or_ignore_does_not_hide_partial_matching_coverage():
+    result = _current_kev_gate_result(grype_status="partial")
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+    result.suppressions = [{"vuln_id": "CVE-2026-0001"}]
+
+    with pytest.raises(CRAEvidenceError, match="left one or more packages unassessed") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+def test_kev_gate_is_inconclusive_for_partial_matching_without_a_hit():
+    result = _current_kev_gate_result(grype_status="partial")
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+
+    with pytest.raises(CRAEvidenceError, match="left one or more packages unassessed") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+@pytest.mark.parametrize("status", ["skipped", "unavailable"])
+def test_kev_gate_passes_complete_zero_finding_scan_without_cisa(status):
+    result = _current_kev_gate_result()
+    result.coverage[0].status = status
+    result.coverage[0].catalog_complete = False
+
+    check_module._enforce_gate(result, "known-exploited", False)
+
+
+def test_kev_gate_is_inconclusive_when_cisa_catalog_is_not_complete():
+    result = _current_kev_gate_result(findings=[_critical_finding(known_exploited=False)])
+    result.coverage[0].catalog_complete = False
+
+    with pytest.raises(CRAEvidenceError, match="did not establish a complete catalog") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+def test_kev_gate_allows_complete_unaliased_scope_without_cisa_negative():
+    finding = Finding(id="GHSA-2026-0001", package="pkg", version="1.0")
+    result = _current_kev_gate_result(findings=[finding])
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+
+    check_module._enforce_gate(result, "known-exploited", False)
+
+    assert any("outside CISA's CVE-keyed scope" in note for note in result.gate_notes)
+
+
+def test_kev_gate_mixed_cve_scope_needs_cisa_negative():
+    findings = [
+        Finding(id="GHSA-2026-0001", package="pkg", version="1.0"),
+        Finding(id="CVE-2026-0002", package="pkg", version="1.0"),
+    ]
+    result = _current_kev_gate_result(findings=findings)
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+
+    with pytest.raises(CRAEvidenceError, match="CISA KEV catalog status is unavailable") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+def test_kev_gate_unaliased_scope_still_requires_complete_matching():
+    finding = Finding(id="GHSA-2026-0001", package="pkg", version="1.0")
+    result = _current_kev_gate_result(findings=[finding], grype_status="partial")
+    result.coverage[0].status = "unavailable"
+    result.coverage[0].catalog_complete = False
+
+    with pytest.raises(CRAEvidenceError, match="left one or more packages unassessed") as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 30
+
+
+def test_current_cisa_positive_fails_even_when_matching_is_partial():
+    finding = Finding(
+        id="CVE-2026-0001",
+        package="pkg",
+        version="1.0",
+        known_exploited=True,
+        known_exploited_sources=["cisa-kev"],
+    )
+    result = _current_kev_gate_result(findings=[finding], grype_status="partial")
+
+    with pytest.raises(check_module.KevGateExceeded) as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 17
+
+
+def test_qualified_grype_kev_positive_fails_with_partial_scan():
+    today = datetime.now(UTC).date().isoformat()
+    finding = Finding(
+        id="CVE-2026-0001",
+        package="pkg",
+        version="1.0",
+        known_exploited=True,
+        known_exploited_sources=["grype-db"],
+    )
+    result = _current_kev_gate_result(findings=[finding], grype_status="partial")
+    grype = result.coverage[1]
+    grype.scan_descriptor = {"kev_captured": today, "kev_input": "xxh64:0123456789abcdef"}
+
+    with pytest.raises(check_module.KevGateExceeded) as exc:
+        check_module._enforce_gate(result, "known-exploited", False)
+    assert exc.value.exit_code == 17
+
+
+def test_unqualified_grype_positive_does_not_override_qualified_cisa_negative():
+    finding = Finding(
+        id="CVE-2026-0001",
+        package="pkg",
+        version="1.0",
+        known_exploited=True,
+        known_exploited_sources=["grype-db"],
+    )
+    result = _current_kev_gate_result(findings=[finding])
+    result.coverage[1].scan_descriptor = {
+        "kev_captured": "2020-01-01",
+        "kev_input": "xxh64:0123456789abcdef",
+    }
+
+    check_module._enforce_gate(result, "known-exploited", False)
+
+
+def test_inconclusive_quality_does_not_hide_a_confirmed_severity_failure():
+    result = _result(
+        findings=[_critical_finding()],
+        provenance={"sbom_quality": {}},
+    )
+
+    with pytest.raises(VulnerabilityThresholdExceeded) as exc:
+        check_module._enforce_gate(result, "critical", False, fail_on_score=60)
+    assert exc.value.exit_code == 10
+
+
+def test_inconclusive_reason_is_present_in_machine_and_text_reports():
+    result = _result()
+    result.gate_reason = "the CISA KEV catalog is stale or its date is unknown"
+    result.gate_notes = ["one finding has no CVE alias"]
+
+    json_report = json.loads(check_module.render(result, "json", exit_code=30))
+    text_report = check_module.render(result, "text", exit_code=30)
+    sarif_report = json.loads(check_module.render(result, "sarif", exit_code=30))
+
+    assert json_report["gate_reason"] in json_report["exit_note"]
+    assert result.gate_reason in text_report
+    assert "one finding has no CVE alias" in text_report
+    properties = sarif_report["runs"][0]["tool"]["driver"]["properties"]
+    assert properties["gateReason"] == result.gate_reason
+    assert properties["gateNotes"] == result.gate_notes
 
 
 def test_sbomqs_dimension_is_never_passed():
@@ -2749,3 +3117,58 @@ def test_sbom_observations_preserve_existing_reports_and_gates(
     assert observations["identifier_fields"]["without_nonblank_identifier"]["count"] == 1
     assert reported.stderr == unchanged.stderr
     assert len(calls) == score_calls
+
+
+def test_physical_only_sbom_avoids_scanner_and_all_external_enrichment(monkeypatch, tmp_path):
+    """Catch physical-only entries triggering package scans or enrichment requests."""
+    monkeypatch.delenv("CRA_EVIDENCE_API_KEY", raising=False)
+
+    class UnexpectedScanner:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def is_available(self):
+            pytest.fail("a physical-only SBOM must not start the package scanner")
+
+    class UnexpectedOSVClient:
+        def query_components(self, components):
+            pytest.fail("a physical-only SBOM must not start OSV fallback")
+
+    def unexpected_enrichment(*args, **kwargs):
+        pytest.fail("no external vulnerability enrichment is needed without assessed software")
+
+    monkeypatch.setattr(check_module, "GrypeLocalScanner", UnexpectedScanner)
+    monkeypatch.setattr(check_module, "OSVClient", UnexpectedOSVClient)
+    monkeypatch.setattr(check_module, "fetch_kev_catalog", unexpected_enrichment)
+    monkeypatch.setattr(check_module, "fetch_epss_scores", unexpected_enrichment)
+    sbom = tmp_path / "hardware-only.json"
+    sbom.write_text(json.dumps({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [{
+            "type": "device",
+            "name": "controller",
+            "version": "1.0",
+            "purl": "pkg:generic/controller@1.0",
+        }],
+    }))
+
+    result = _run_check(["--sbom", str(sbom)])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["provenance"]["engine"] == "none"
+    assert payload["sources_consulted"] == []
+    assert payload["components"]["items"][0]["type"] == "device"
+    coverage = {item["source"]: item["status"] for item in payload["coverage"]}
+    assert coverage["software-scope"] == "skipped"
+    assert coverage["grype-db"] == "skipped"
+    assert coverage["osv.dev"] == "skipped"
+    assert coverage["cisa-kev"] == "skipped"
+    assert coverage["first-epss"] == "skipped"
+    dimension = next(
+        item for item in payload["cra_readiness_signal"]["dimensions"]
+        if item["title"] == "Known vulnerability snapshot"
+    )
+    assert dimension["result"].startswith("Unknown")
+    assert "No vulnerability source assessed" in dimension["message"]

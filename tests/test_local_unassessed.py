@@ -270,6 +270,8 @@ def test_existing_json_fields_are_unchanged_by_the_new_object(monkeypatch, tmp_p
         "cra_readiness_signal",
         "exit_note",
         "findings",
+        "gate_notes",
+        "gate_reason",
         "identifier_coverage",
         "indicative_findings",
         "indicative_summary",
@@ -285,6 +287,8 @@ def test_existing_json_fields_are_unchanged_by_the_new_object(monkeypatch, tmp_p
         "unassessed_packages",
     }
     assert report["schema_version"] == "craevidence.local_check.v1"
+    assert report["gate_reason"] is None
+    assert report["gate_notes"] == []
     assert report["coverage"][0]["detail"] == (
         "Incomplete vulnerability assessment: pkg:npm/left-pad (javascript-matcher: "
         "unknown-package-version); pkg:pypi/broken@2.0 (python-matcher: matcher-error)"

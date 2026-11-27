@@ -7,6 +7,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +18,58 @@ _VERSION_TIMEOUT_SECONDS = 10
 _SYFT_VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 _SBOM_USAGE = "grype sbom SOURCE"
 _SBOM_OFFLINE_FLAG = "--offline"
+
+
+@contextmanager
+def grype_environment(
+    *, offline: bool = False, cache_dir: str | None = None
+) -> Iterator[tuple[Path, dict[str, str]] | None]:
+    """Yield an explicit config and minimal subprocess environment when offline."""
+    if not offline:
+        yield None
+        return
+
+    selected_cache = cache_dir or os.getenv("GRYPE_DB_CACHE_DIR")
+    if not selected_cache:
+        # Retain the cache provisioned by the CLI, or use the native Grype cache.
+        cli_cache = Path.home() / ".cache" / "grype" / "db"
+        native_root = Path(os.environ.get("XDG_CACHE_HOME", ""))
+        if not native_root.is_absolute():
+            native_root = (
+                Path.home() / "Library" / "Caches" if sys.platform == "darwin"
+                else Path.home() / ".cache"
+            )
+        selected_cache = str(
+            cli_cache if (cli_cache / "6" / "vulnerability.db").is_file()
+            else native_root / "grype" / "db"
+        )
+    selected_cache = str(Path(selected_cache).expanduser().resolve())
+    db_config: dict[str, object] = {
+        "auto-update": False,
+        "validate-age": True,
+        "max-allowed-built-age": "120h",
+    }
+    config = {
+        "check-for-app-update": False,
+        "db": db_config,
+        "external-sources": {"enable": False},
+    }
+    db_config["cache-dir"] = selected_cache
+
+    with tempfile.TemporaryDirectory(prefix="crae-grype-offline-") as tmp_dir:
+        config_path = Path(tmp_dir) / "grype.yaml"
+        config_path.write_text(json.dumps(config) + "\n", encoding="utf-8")
+        config_path.chmod(0o600)
+        # Do not inherit tool-specific settings or home/cwd config discovery.
+        # Every invocation also passes this file with Grype's global -c flag.
+        env = {
+            key: os.environ[key]
+            for key in ("PATH", "SYSTEMROOT", "WINDIR", "TMP", "TEMP", "TMPDIR", "LANG", "LC_ALL")
+            if key in os.environ
+        }
+        env["HOME"] = tmp_dir
+        env["GRYPE_DB_CACHE_DIR"] = selected_cache
+        yield config_path, env
 
 
 @dataclass(frozen=True)
@@ -50,7 +106,12 @@ def _resolve_engine_path(path: str | None = None) -> tuple[str | None, str | Non
     return shutil.which("grype"), None
 
 
-def inspect_engine(path: str | None = None) -> EngineInspection:
+def inspect_engine(
+    path: str | None = None,
+    *,
+    offline: bool = False,
+    cache_dir: str | None = None,
+) -> EngineInspection:
     resolved, resolution_error = _resolve_engine_path(path)
     if resolution_error:
         return EngineInspection(None, resolution_error)
@@ -58,13 +119,22 @@ def inspect_engine(path: str | None = None) -> EngineInspection:
         return EngineInspection(None, "the CRA Evidence engine is not installed")
 
     try:
-        result = subprocess.run(  # noqa: S603
-            [resolved, "version", "--output", "json"],
-            capture_output=True,
-            text=True,
-            timeout=_VERSION_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        with grype_environment(offline=offline, cache_dir=cache_dir) as settings:
+            if settings is None:
+                command = [resolved, "version", "--output", "json"]
+                run_options = {}
+            else:
+                config_path, env = settings
+                command = [resolved, "-c", str(config_path), "version", "--output", "json"]
+                run_options = {"env": env}
+            result = subprocess.run(  # noqa: S603
+                command,
+                capture_output=True,
+                text=True,
+                timeout=_VERSION_TIMEOUT_SECONDS,
+                **run_options,
+            )
+    except (OSError, subprocess.SubprocessError) as exc:
         return EngineInspection(None, f"could not read engine identity: {exc}")
 
     if result.returncode != 0:
@@ -90,13 +160,22 @@ def inspect_engine(path: str | None = None) -> EngineInspection:
         return EngineInspection(None, "the embedded Syft version is missing or invalid")
 
     try:
-        capability = subprocess.run(  # noqa: S603
-            [resolved, "sbom", "--help"],
-            capture_output=True,
-            text=True,
-            timeout=_VERSION_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        with grype_environment(offline=offline, cache_dir=cache_dir) as settings:
+            if settings is None:
+                command = [resolved, "sbom", "--help"]
+                run_options = {}
+            else:
+                config_path, env = settings
+                command = [resolved, "-c", str(config_path), "sbom", "--help"]
+                run_options = {"env": env}
+            capability = subprocess.run(  # noqa: S603
+                command,
+                capture_output=True,
+                text=True,
+                timeout=_VERSION_TIMEOUT_SECONDS,
+                **run_options,
+            )
+    except (OSError, subprocess.SubprocessError) as exc:
         return EngineInspection(None, f"could not verify SBOM generation support: {exc}")
     capability_output = f"{capability.stdout}\n{capability.stderr}"
     if (

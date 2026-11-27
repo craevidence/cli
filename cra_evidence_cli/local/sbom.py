@@ -15,11 +15,13 @@ class SBOMParseError(ValueError):
     """Raised when an SBOM cannot be parsed."""
 
 
-def load_sbom(path: Path) -> tuple[list[Component], dict[str, Any]]:
+def load_sbom(
+    path: Path, *, display_path: Path | None = None
+) -> tuple[list[Component], dict[str, Any]]:
     try:
         data = json.loads(path.read_text())
-    except Exception as exc:
-        msg = f"Failed to parse SBOM {path}: {exc}"
+    except (OSError, ValueError, RecursionError) as exc:
+        msg = f"Failed to parse SBOM {display_path or path}: {exc}"
         raise SBOMParseError(msg) from exc
 
     if not isinstance(data, dict):
@@ -70,6 +72,7 @@ def _parse_cyclonedx(data: dict[str, Any]) -> list[Component]:
                 cpe=item.get("cpe"),
                 supplier=supplier if isinstance(supplier, str) else None,
                 licenses=licenses,
+                type=item["type"] if isinstance(item.get("type"), str) else None,
             )
         )
 

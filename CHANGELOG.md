@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `check --offline --sbom <file>` for network-free matching of a supplied JSON SBOM
+  against an existing local Grype database. It does not generate SBOMs, use OSV
+  fallback or live KEV/EPSS enrichment, and rejects the `sbomqs` quality options.
+
 ### Changed
 
+- Local checks reject nested report destinations before scanning, avoiding partial output.
+- Local checks return exit 30 when a requested KEV decision or minimum SBOM score lacks the required evidence.
 - Hardware CSV upload errors identify the affected row and column when available.
+
 - `release --superseded-by` and `upload-sbom --supersedes` help and output no longer say the
   old version is archived; they say it is marked deprecated and linked to its successor.
 

@@ -33,6 +33,29 @@ class Component:
     cpe: str | None = None
     supplier: str | None = None
     licenses: list[str] = field(default_factory=list)
+    type: str | None = None
+
+
+_CONTEXT_ONLY_COMPONENT_TYPES = frozenset(
+    {"container", "cryptographic-asset", "data", "device"}
+)
+
+
+def components_for_vulnerability_review(components: list[Component]) -> list[Component]:
+    """Exclude only established CycloneDX context types from package review.
+
+    Missing and unrecognized types stay in scope for legacy compatibility and
+    so a future type is not silently dropped. Explicit context-only types remain
+    in the inventory but are not submitted as software packages.
+    """
+    return [
+        component
+        for component in components
+        if not (
+            isinstance(component.type, str)
+            and component.type in _CONTEXT_ONLY_COMPONENT_TYPES
+        )
+    ]
 
 
 @dataclass
@@ -56,6 +79,7 @@ class Finding:
     epss_cve: str | None = None
     epss_date: str | None = None
     epss_source: str | None = None
+    known_exploited_sources: list[str] = field(default_factory=list)
 
     @property
     def is_indicative(self) -> bool:
@@ -87,6 +111,7 @@ class Finding:
             "epss_date": self.epss_date,
             "epss_source": self.epss_source,
             "known_exploited": self.known_exploited,
+            "known_exploited_sources": self.known_exploited_sources,
             "source": self.source,
             "ignored_by_policy": self.ignored_by_policy,
             "vex_conflict": self.vex_conflict,
@@ -99,7 +124,8 @@ class Finding:
         in a confirmed version, which this candidate is not.
         """
         omitted = {
-            "known_exploited", "epss_probability", "epss_cve", "epss_date", "epss_source",
+            "known_exploited", "known_exploited_sources", "epss_probability", "epss_cve",
+            "epss_date", "epss_source",
             "ignored_by_policy", "vex_conflict",
         }
         entry = {key: value for key, value in self.to_dict().items() if key not in omitted}
@@ -263,14 +289,22 @@ class CoverageSource:
     as_of: str | None = None
     detail: str | None = None
     unassessed_packages: list[UnassessedPackage] = field(default_factory=list)
+    scan_descriptor: dict[str, str] | None = None
+    reason: str | None = None
+    catalog_complete: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "source": self.source,
             "status": self.status,
             "as_of": self.as_of,
             "detail": self.detail,
+            "catalog_complete": self.catalog_complete,
+            "scan_descriptor": self.scan_descriptor,
         }
+        if self.reason is not None:
+            result["reason"] = self.reason
+        return result
 
 
 @dataclass
@@ -293,10 +327,19 @@ class LocalCheckResult:
     inventory_coverage: InventoryCoverage | None = None
     sbom_observations: dict[str, Any] | None = None
     sbom_graph_observations: dict[str, Any] | None = None
+    gate_reason: str | None = None
+    gate_notes: list[str] = field(default_factory=list)
 
     def to_dict(self, exit_code: int = 0) -> dict[str, Any]:
         summary = summarize_findings(self.findings)
-        if exit_code:
+        if exit_code == 30 and self.gate_reason:
+            exit_note = f"Exit 30: a selected gate was inconclusive. {self.gate_reason}"
+        elif (
+            exit_code == 15
+            and self.provenance.get("strict_failure") == "no software components were assessed"
+        ):
+            exit_note = "Exit 15: strict mode requires software components to assess."
+        elif exit_code:
             exit_note = (
                 f"Exit {exit_code}: configured blocking threshold exceeded in this local snapshot."
             )
@@ -337,6 +380,8 @@ class LocalCheckResult:
                 None if self.inventory_coverage is None else self.inventory_coverage.to_dict()
             ),
             "exit_note": exit_note,
+            "gate_reason": self.gate_reason,
+            "gate_notes": self.gate_notes,
             "advisory": advisory_block(),
         }
 

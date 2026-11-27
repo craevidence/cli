@@ -109,6 +109,7 @@ must consider the commands and installation channel used by the runner:
 | Runner activity | Destination | When needed |
 |---|---|---|
 | Account commands | Configured CRA Evidence API origin | Uploads and account reads. |
+| `check --offline --sbom <file>` | None during the check | A supplied JSON SBOM and a compatible, already provisioned local Grype database are required. |
 | `check` with Grype database refresh | `grype.anchore.io` | When the local Grype database is absent or stale. A pre-cached database with `GRYPE_DB_AUTO_UPDATE=false` avoids this refresh. |
 | `check` OSV fallback | `api.osv.dev` | When the Grype path is unavailable. |
 | `check` enrichment | `www.cisa.gov`, `api.first.org` | CISA KEV and FIRST EPSS enrichment. |
@@ -118,9 +119,30 @@ must consider the commands and installation channel used by the runner:
 | Container installation | The selected container registry | When a job pulls the CLI image. |
 
 This table describes the runner. It does not describe network access required
-by a CRA Evidence server. A fully network-isolated `check` requires an existing
-SBOM, a compatible local Grype database, and automatic database updates
-disabled; other command paths in the table remain command-specific.
+by a CRA Evidence server. For a network-isolated local check, pass
+`--offline --sbom <file>`; it disables database refresh and all live enrichment
+and fallback requests. The compatible Grype database must already be present
+in the cache selected by `GRYPE_DB_CACHE_DIR` (or the default Grype cache). A
+pre-cached database and `GRYPE_DB_AUTO_UPDATE=false` without `--offline` only
+avoid the Grype refresh: the normal OSV fallback and live KEV/EPSS enrichment
+remain possible.
+
+For Docker, mount the provisioned cache into the container and set
+`GRYPE_DB_CACHE_DIR` to that container path. Keep the container network disabled
+if the runner must enforce egress isolation independently of CLI behavior:
+
+```bash
+docker run --rm --network none \
+  -v "$PWD:/work" \
+  -v "/path/to/grype-cache:/grype-cache" \
+  -e GRYPE_DB_CACHE_DIR=/grype-cache \
+  craevidence/cli:latest check --sbom /work/release.cdx.json --offline --strict
+```
+
+Replace `/path/to/grype-cache` with a compatible cache provisioned before this
+step. This command does not provision or update the cache. See the
+[offline check details](local-commands.md#offline-sbom-check) for scope and
+gate behavior.
 
 ## Usage in CI/CD
 

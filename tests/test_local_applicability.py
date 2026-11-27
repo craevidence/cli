@@ -193,11 +193,12 @@ def test_parser_marks_versionless_component_matches_indicative():
 
 
 def test_parser_keeps_confirmed_finding_shape_with_nullable_epss_provenance():
-    """Fails if a confirmed finding loses fields or omits unknown EPSS provenance."""
+    """Fails if parsing loses fields or claims source qualification prematurely."""
     (finding,) = parse_grype_output(json.dumps({"matches": [_confirmed_match(exploited=True)]}))
 
     assert not finding.is_indicative
     assert finding.known_exploited is True
+    assert finding.known_exploited_sources == []
     assert set(finding.to_dict()) == {
         "id",
         "package",
@@ -214,6 +215,7 @@ def test_parser_keeps_confirmed_finding_shape_with_nullable_epss_provenance():
         "epss_date",
         "epss_source",
         "known_exploited",
+        "known_exploited_sources",
         "source",
         "ignored_by_policy",
         "vex_conflict",

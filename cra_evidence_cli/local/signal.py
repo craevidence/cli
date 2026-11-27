@@ -5,7 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from cra_evidence_cli.local.enrich import feed_freshness_status, grype_freshness_status
-from cra_evidence_cli.local.models import Component, CoverageSource, Finding, summarize_findings
+from cra_evidence_cli.local.models import (
+    Component,
+    CoverageSource,
+    Finding,
+    components_for_vulnerability_review,
+    summarize_findings,
+)
 
 RESULT_NEEDS_REVIEW = "Needs Review"
 RESULT_ACTION_REQUIRED = "Action required"
@@ -26,7 +32,14 @@ def build_dimensions(
     are not a bundled CRA source index and are not machine-traceable.
     """
     summary = summarize_findings(findings)
+    assessment_components = components_for_vulnerability_review(components)
+    scope_skipped = any(
+        source.source == "software-scope" and source.status == "skipped"
+        for source in coverage
+    )
     vuln_status = RESULT_ACTION_REQUIRED if findings else RESULT_NEEDS_REVIEW
+    if scope_skipped:
+        vuln_status = "Unknown - no software assessed"
     if any(
         source.status == "stale"
         for source in coverage
@@ -63,7 +76,12 @@ def build_dimensions(
             "title": "Known vulnerability snapshot",
             "result": vuln_status,
             "citation_ids": ["annex_I.part-i-item-2-a", "art_013.002"],
-            "message": _vulnerability_message(summary, indicative_count),
+            "message": _vulnerability_message(
+                summary,
+                indicative_count,
+                no_software_scope=scope_skipped,
+                inventory_only_count=len(components) - len(assessment_components),
+            ),
         },
         {
             "entry_id": "cra:annex-i-part-ii-2",
@@ -136,13 +154,25 @@ _EUVD_NOTE = (
 )
 
 
-def _vulnerability_message(summary: dict[str, int], indicative_count: int = 0) -> str:
+def _vulnerability_message(
+    summary: dict[str, int],
+    indicative_count: int = 0,
+    *,
+    no_software_scope: bool = False,
+    inventory_only_count: int = 0,
+) -> str:
     indicative_note = (
         f" {indicative_count} indicative candidate(s) with an unconfirmed component version "
         "are listed separately and not counted."
         if indicative_count
         else ""
     )
+    if no_software_scope:
+        return (
+            "No vulnerability source assessed the software scope. SBOM entries remain in the "
+            "inventory; this result says nothing about vulnerability status. "
+            f"{_EUVD_NOTE}"
+        )
     if summary["total"]:
         return (
             f"Found {summary['total']} vulnerabilities "
@@ -150,9 +180,14 @@ def _vulnerability_message(summary: dict[str, int], indicative_count: int = 0) -
             f"medium={summary['medium']}, known-exploited={summary['known_exploited']})."
             f"{indicative_note} {_EUVD_NOTE}"
         )
+    inventory_note = (
+        f" The supplied inventory includes {inventory_only_count} context-only component(s)."
+        if inventory_only_count
+        else ""
+    )
     return (
         "No component matched the consulted vulnerability sources in this local snapshot."
-        f"{indicative_note} "
+        f"{indicative_note}{inventory_note} "
         "This does not establish Annex I Part I(2)(a) conformity, which is conditioned on the "
         f"Article 13(2) risk assessment. {_EUVD_NOTE}"
     )

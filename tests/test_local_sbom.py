@@ -975,3 +975,25 @@ def test_graph_unresolved_counts_endpoint_occurrences_on_both_sides():
                       "/relationships/1/spdxElementId"],
         "omitted": 0,
     }
+
+
+
+def test_cyclonedx_component_types_are_preserved_for_scope_without_losing_inventory(tmp_path):
+    path = _write(tmp_path / "types.json", _cyclonedx([
+        {"name": "device", "type": "device", "components": [
+            {"name": "firmware", "type": "firmware", "purl": "pkg:generic/fw@1"}
+        ]},
+        {"name": "legacy", "purl": "pkg:pypi/legacy@1"},
+        {"name": "future", "type": "future-kind"},
+    ]))
+
+    components, data = load_sbom(path)
+
+    assert [component.type for component in components] == [
+        "device",
+        "firmware",
+        None,
+        "future-kind",
+    ]
+    assert len(components) == 4
+    assert read_sbom_observations(data, components)["component_count"] == 4

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import click
+import httpx
 from click.core import ParameterSource
 from rich.console import Console
 
@@ -29,6 +32,7 @@ from cra_evidence_cli.local.annotations import (
 )
 from cra_evidence_cli.local.enrich import (
     apply_cve_alias_enrichment,
+    feed_freshness_status,
     fetch_epss_scores,
     fetch_kev_catalog,
 )
@@ -43,9 +47,9 @@ from cra_evidence_cli.local.models import (
     CoverageSource,
     LocalCheckResult,
     UnassessedPackage,
+    components_for_vulnerability_review,
     identifier_coverage,
     partition_by_applicability,
-    summarize_findings,
 )
 from cra_evidence_cli.local.osv import OSVClient, OSVClientError
 from cra_evidence_cli.local.policy import ignored_set, load_policy
@@ -77,9 +81,32 @@ def _split_csv(value: str | None) -> list[str]:
     return [item.strip() for item in (value or "").split(",") if item.strip()]
 
 
-def _validate_output_destinations(destinations: list[tuple[str, Path]]) -> None:
+def _validate_output_destinations(
+    destinations: list[tuple[str, Path]], inputs: list[tuple[str, Path]] | None = None
+) -> None:
+    if not destinations:
+        return
     resolved_paths: dict[Path, str] = {}
     file_ids: dict[tuple[int, int], str] = {}
+    input_paths: dict[Path, str] = {}
+    input_file_ids: dict[tuple[int, int], str] = {}
+    for name, path in inputs or []:
+        try:
+            resolved = path.resolve(strict=False)
+        except (OSError, RuntimeError):
+            msg = f"Could not resolve the {name} input path."
+            raise click.UsageError(msg) from None
+        input_paths.setdefault(resolved, name)
+        try:
+            stat_result = path.stat()
+        except FileNotFoundError:
+            stat_result = None
+        except OSError:
+            msg = f"Could not inspect the {name} input path."
+            raise click.UsageError(msg) from None
+        if stat_result is not None:
+            input_file_ids.setdefault((stat_result.st_dev, stat_result.st_ino), name)
+
     for name, path in destinations:
         try:
             resolved = path.resolve(strict=False)
@@ -90,6 +117,16 @@ def _validate_output_destinations(destinations: list[tuple[str, Path]]) -> None:
         previous = resolved_paths.get(resolved)
         if previous is not None:
             msg = f"The {previous} and {name} outputs must use different paths."
+            raise click.UsageError(msg)
+        for previous_path, previous_name in resolved_paths.items():
+            if resolved in previous_path.parents or previous_path in resolved.parents:
+                msg = (
+                    f"The {previous_name} and {name} output paths must not contain one another."
+                )
+                raise click.UsageError(msg)
+        input_name = input_paths.get(resolved)
+        if input_name is not None:
+            msg = f"The {name} output must not overwrite the {input_name} input."
             raise click.UsageError(msg)
 
         try:
@@ -106,6 +143,10 @@ def _validate_output_destinations(destinations: list[tuple[str, Path]]) -> None:
             if previous is not None:
                 msg = f"The {previous} and {name} outputs must use different files."
                 raise click.UsageError(msg)
+            input_name = input_file_ids.get(identity)
+            if input_name is not None:
+                msg = f"The {name} output must not overwrite the {input_name} input."
+                raise click.UsageError(msg)
             file_ids[identity] = name
         resolved_paths[resolved] = name
 
@@ -114,6 +155,11 @@ def _validate_output_destinations(destinations: list[tuple[str, Path]]) -> None:
 @click.argument("path", required=False, type=click.Path(path_type=Path), default=Path("."))
 @click.option("--image", help="Container image reference to scan.")
 @click.option("--sbom", "sbom_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--offline",
+    is_flag=True,
+    help="Use only a supplied JSON SBOM and the local Grype database; make no network requests.",
+)
 @click.option("--baseline", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option(
     "--scan-timeout",
@@ -248,6 +294,7 @@ def check(
     markdown_output: Path | None,
     output_opt: str | None = None,
     verbose_opt: bool = False,
+    offline: bool = False,
 ) -> None:
     """Run a client-side security check without an API key."""
     # Only a PATH the user actually typed on the command line counts as an input
@@ -255,6 +302,12 @@ def check(
     explicit_path = ctx.get_parameter_source("path") == ParameterSource.COMMANDLINE
     if sum(1 for item in (bool(image), bool(sbom_file), explicit_path) if item) > 1:
         msg = "Use only one input mode: PATH, --image, or --sbom."
+        raise click.UsageError(msg)
+    if offline and (sbom_file is None or image is not None or explicit_path):
+        msg = "--offline requires --sbom; it does not generate SBOMs or fetch images."
+        raise click.UsageError(msg)
+    if offline and sbom_output is not None:
+        msg = "--offline does not support --sbom-output because it does not generate an SBOM."
         raise click.UsageError(msg)
 
     # Policy file supplies defaults; explicit CLI flags (and env vars) override it.
@@ -284,6 +337,12 @@ def check(
         msg = "--fail-on-new requires --baseline."
         raise click.UsageError(msg)
     sbom_quality = bool(sbom_quality) or fail_on_score is not None
+    if offline and sbom_quality:
+        msg = (
+            "--offline does not support sbomqs; remove --sbom-quality/--fail-on-score "
+            "or run online."
+        )
+        raise click.UsageError(msg)
 
     verbose = verbose_opt or bool(ctx.obj.get("verbose"))
     # The subcommand-level --output wins over the group-level one.
@@ -310,7 +369,17 @@ def check(
         step_summary = os.getenv("GITHUB_STEP_SUMMARY")
         if step_summary:
             destinations.append(("GitHub step summary", Path(step_summary)))
-    _validate_output_destinations(destinations)
+    inputs = [
+        (name, source)
+        for name, source in (
+            ("SBOM", sbom_file),
+            ("VEX", vex_file),
+            ("baseline", baseline),
+            ("policy", policy.source_path if policy else None),
+        )
+        if source is not None
+    ]
+    _validate_output_destinations(destinations, inputs)
 
     try:
         result = run_local_check(
@@ -325,6 +394,7 @@ def check(
             vex_file=vex_file,
             ignore_ids=ignore_ids,
             sbom_output=sbom_output,
+            offline=offline,
         )
     except (SBOMGenerationError, SBOMParseError, OSVClientError, ScanEngineUnavailable) as exc:
         if isinstance(exc, ScanEngineUnavailable):
@@ -360,6 +430,8 @@ def check(
     except CRAEvidenceError as exc:
         gate_error = exc
     exit_code = gate_error.exit_code if gate_error is not None else 0
+    if gate_error is not None and exit_code == 30:
+        result.gate_reason = str(gate_error)
 
     machine = render(result, output_format, verbose=verbose, exit_code=exit_code)
     if output_file is not None:
@@ -463,6 +535,15 @@ def _write_reports(
         click.echo(f"Wrote {report_format} report to {output_path}", err=True)
 
 
+def _snapshot_input(source: Path, destination: Path) -> str:
+    digest = hashlib.sha256()
+    with source.open("rb") as input_file, destination.open("xb") as snapshot:
+        while chunk := input_file.read(1024 * 1024):
+            snapshot.write(chunk)
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def run_local_check(
     target_path: Path,
     image: str | None,
@@ -475,10 +556,14 @@ def run_local_check(
     ignore_ids: set[str] | None = None,
     sbom_output: Path | None = None,
     scan_timeout: int = 300,
+    offline: bool = False,
 ) -> LocalCheckResult:
     generated_sbom = None
     target_type = "directory"
     target = str(target_path)
+    if offline and (sbom_file is None or image is not None):
+        msg = "--offline requires a supplied JSON SBOM; generation and image fetching are disabled."
+        raise SBOMGenerationError(msg)
     if sbom_file:
         sbom_path = sbom_file
         target_type = "sbom"
@@ -493,20 +578,48 @@ def run_local_check(
         sbom_path = generated_sbom.file_path
 
     try:
-        return _run_local_check_on_sbom(
-            sbom_path=sbom_path,
-            generated_sbom=generated_sbom,
-            target=target,
-            target_type=target_type,
-            target_path=target_path,
-            baseline=baseline,
-            strict=strict,
-            sbom_quality=sbom_quality,
-            vex_file=vex_file,
-            ignore_ids=ignore_ids,
-            sbom_output=sbom_output,
-            scan_timeout=scan_timeout,
-        )
+        try:
+            snapshots = tempfile.TemporaryDirectory(prefix="cra-evidence-check-")
+        except OSError as exc:
+            msg = f"Could not create the private scan directory: {exc}"
+            raise SBOMParseError(msg) from exc
+        with snapshots as private:
+            sbom_snapshot = Path(private) / "sbom.json"
+            try:
+                sbom_digest = _snapshot_input(sbom_path, sbom_snapshot)
+            except OSError as exc:
+                message = f"Could not copy {sbom_path} to temporary storage: {exc.strerror or exc}"
+                raise SBOMParseError(message) from exc
+            vex_snapshot = None
+            if vex_file is not None:
+                vex_snapshot = Path(private) / "vex.json"
+                try:
+                    vex_digest = _snapshot_input(vex_file, vex_snapshot)
+                except OSError as exc:
+                    message = f"Could not copy {vex_file}: {exc.strerror or exc}"
+                    raise VexParseError(message) from exc
+            result = _run_local_check_on_sbom(
+                sbom_path=sbom_snapshot,
+                original_path=sbom_path,
+                generated_sbom=generated_sbom,
+                target=target,
+                target_type=target_type,
+                target_path=target_path,
+                baseline=baseline,
+                strict=strict,
+                sbom_quality=sbom_quality,
+                vex_file=vex_snapshot,
+                ignore_ids=ignore_ids,
+                sbom_output=sbom_output,
+                scan_timeout=scan_timeout,
+                offline=offline,
+            )
+            result.sbom_path = sbom_path
+            result.provenance["sbom_path"] = str(sbom_path)
+            result.provenance["sbom_sha256"] = sbom_digest
+            if vex_snapshot is not None:
+                result.provenance["vex_sha256"] = vex_digest
+            return result
     finally:
         # Generated SBOMs live in a private temporary directory; remove it once
         # the check is done (success or failure) so runs do not accumulate
@@ -518,6 +631,7 @@ def run_local_check(
 def _run_local_check_on_sbom(
     *,
     sbom_path: Path,
+    original_path: Path | None = None,
     generated_sbom: SBOMGenerationResult | None,
     target: str,
     target_type: str,
@@ -529,10 +643,14 @@ def _run_local_check_on_sbom(
     ignore_ids: set[str] | None,
     sbom_output: Path | None,
     scan_timeout: int = 300,
+    offline: bool = False,
 ) -> LocalCheckResult:
+    if offline and sbom_quality:
+        msg = "--offline does not support sbomqs."
+        raise SBOMGenerationError(msg)
     if generated_sbom is not None and target_type == "directory":
         if generated_sbom.component_count == 0:
-            declared = _generated_declared_unresolved(generated_sbom.file_path)
+            declared = _generated_declared_unresolved(sbom_path)
             if declared is not None:
                 msg = (
                     f"No packages were resolved under {target_path}. {declared} "
@@ -559,10 +677,10 @@ def _run_local_check_on_sbom(
             )
         else:
             sbom_output.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(generated_sbom.file_path, sbom_output)
+            shutil.copyfile(sbom_path, sbom_output)
             click.echo(f"Wrote generated SBOM copy to {sbom_output}", err=True)
 
-    components, raw_sbom = load_sbom(sbom_path)
+    components, raw_sbom = load_sbom(sbom_path, display_path=original_path)
     id_coverage = identifier_coverage(components)
     observations = read_sbom_observations(raw_sbom, components)
     graph_observations = read_sbom_graph_observations(raw_sbom)
@@ -587,12 +705,32 @@ def _run_local_check_on_sbom(
         )
     coverage: list[CoverageSource] = []
     sources_consulted: set[str] = set()
-    scanner = GrypeLocalScanner(timeout=scan_timeout)
+    assessment_components = components_for_vulnerability_review(components)
+    scanner_options = {"offline": True} if offline else {}
+    scanner = GrypeLocalScanner(timeout=scan_timeout, **scanner_options)
     findings = []
     unassessed: list[UnassessedPackage] = []
     measured_unassessed: list[UnassessedPackage] | None = None
     engine = "none"
-    if scanner.is_available():
+    if not assessment_components:
+        detail = (
+            "Only inventory components were supplied. No software components were assessed."
+            if components else "The SBOM has no component entries."
+        )
+        coverage.extend(
+            [
+                CoverageSource("software-scope", "skipped", detail=detail),
+                CoverageSource("grype-db", "skipped", detail=detail),
+                CoverageSource("osv.dev", "skipped", detail=detail),
+                CoverageSource(
+                    "cisa-kev", "skipped", detail="No vulnerability assessment was run."
+                ),
+                CoverageSource(
+                    "first-epss", "skipped", detail="No vulnerability assessment was run."
+                ),
+            ]
+        )
+    elif scanner.is_available():
         try:
             findings, source = scanner.scan_sbom(sbom_path)
             coverage.append(source)
@@ -613,18 +751,26 @@ def _run_local_check_on_sbom(
                     err=True,
                 )
         except ScanEngineUnavailable as exc:
-            reason = (str(exc).splitlines() or ["no detail"])[0][:200]
+            detail = str(exc).replace(str(sbom_path), str(original_path or sbom_path))
+            reason = (detail.splitlines() or ["no detail"])[0][:200]
+            if offline:
+                raise ScanEngineUnavailable(reason) from exc
             click.echo(
                 f"Warning: local matcher failed ({reason}); attempting an OSV.dev "
                 "fallback. This may use the network and results may differ.",
                 err=True,
             )
-            coverage.append(CoverageSource("grype-db", "unavailable", detail=str(exc)))
+            coverage.append(CoverageSource("grype-db", "unavailable", detail=detail))
             findings, source = OSVClient().query_components(components)
             coverage.append(source)
-            sources_consulted.add("osv.dev")
-            engine = "osv-online"
+            if source.status != "skipped":
+                sources_consulted.add("osv.dev")
+                engine = "osv-online"
     else:
+        if offline:
+            reason = (scanner.unavailable_reason().splitlines() or ["no detail"])[0][:200]
+            msg = f"Offline matching is unavailable ({reason}); use a supported local engine."
+            raise ScanEngineUnavailable(msg)
         # Never downgrade silently. Stock Grype, an unstamped build and an older
         # CRA Evidence engine without SBOM generation are all rejected as product
         # engines, and a user who has one of those installed would otherwise see
@@ -637,8 +783,23 @@ def _run_local_check_on_sbom(
         )
         findings, source = OSVClient().query_components(components)
         coverage.append(source)
-        sources_consulted.add("osv.dev")
-        engine = "osv-online"
+        if source.status != "skipped":
+            sources_consulted.add("osv.dev")
+            engine = "osv-online"
+
+    if assessment_components and engine == "none":
+        detail = "No vulnerability source assessed a software component."
+        coverage.extend(
+            [
+                CoverageSource("software-scope", "skipped", detail=detail),
+                CoverageSource(
+                    "cisa-kev", "skipped", detail="No vulnerability assessment was run."
+                ),
+                CoverageSource(
+                    "first-epss", "skipped", detail="No vulnerability assessment was run."
+                ),
+            ]
+        )
 
     # Indicative candidates rest on a missing or contradictory component version.
     # They are set aside before enrichment and every gate, so they are never
@@ -646,20 +807,70 @@ def _run_local_check_on_sbom(
     findings, indicative_findings = partition_by_applicability(findings)
 
     cves = set().union(*(finding.cve_aliases for finding in findings)) if findings else set()
-    try:
-        kev_cves, kev_source = fetch_kev_catalog()
-        apply_cve_alias_enrichment(findings, kev_cves=kev_cves)
-        coverage.append(kev_source)
-        sources_consulted.add("cisa-kev")
-    except Exception as exc:
-        coverage.append(CoverageSource("cisa-kev", "unavailable", detail=str(exc)))
-    try:
-        epss_scores, epss_source = fetch_epss_scores(cves)
-        apply_cve_alias_enrichment(findings, epss_scores=epss_scores)
-        coverage.append(epss_source)
-        sources_consulted.add("first-epss")
-    except Exception as exc:
-        coverage.append(CoverageSource("first-epss", "unavailable", detail=str(exc)))
+    if engine == "grype-local":
+        for finding in findings:
+            if (
+                finding.known_exploited is True
+                and "grype-db" not in finding.known_exploited_sources
+            ):
+                finding.known_exploited_sources.append("grype-db")
+    grype_kev_findings = [
+        finding for finding in findings if "grype-db" in finding.known_exploited_sources
+    ]
+    gate_notes: list[str] = []
+    if offline and engine != "none":
+        coverage.extend(
+            [
+                CoverageSource(
+                    "cisa-kev",
+                    "skipped",
+                    detail="Not queried in offline mode.",
+                    reason="offline",
+                ),
+                CoverageSource(
+                    "first-epss",
+                    "skipped",
+                    detail="Not queried in offline mode.",
+                    reason="offline",
+                ),
+            ]
+        )
+    elif engine != "none":
+        try:
+            kev_cves, kev_source = fetch_kev_catalog()
+            complete = (
+                kev_source.catalog_complete is True
+                and feed_freshness_status(kev_source.as_of, 7) == "fresh"
+            )
+            apply_cve_alias_enrichment(findings, kev_cves=kev_cves, complete_kev=complete)
+            cisa_missing = sorted(
+                {
+                    cve
+                    for finding in grype_kev_findings
+                    if finding.cve_aliases.isdisjoint(kev_cves)
+                    for cve in finding.cve_aliases
+                    if cve not in kev_cves
+                }
+            )
+            if cisa_missing:
+                shown = ", ".join(cisa_missing[:5]) + ("…" if len(cisa_missing) > 5 else "")
+                gate_notes.append(
+                    f"Grype reported KEV for {len(cisa_missing)} CVE alias(es) absent from the "
+                    f"retrieved CISA catalog (as of {kev_source.as_of or 'unknown'}): {shown}. "
+                    "The finding retains the Grype observation. Only a positive from a qualified "
+                    "source triggers the KEV gate."
+                )
+            coverage.append(kev_source)
+            sources_consulted.add("cisa-kev")
+        except (httpx.HTTPError, ValueError) as exc:
+            coverage.append(CoverageSource("cisa-kev", "unavailable", detail=str(exc)))
+        try:
+            epss_scores, epss_source = fetch_epss_scores(cves)
+            apply_cve_alias_enrichment(findings, epss_scores=epss_scores)
+            coverage.append(epss_source)
+            sources_consulted.add("first-epss")
+        except (httpx.HTTPError, ValueError) as exc:
+            coverage.append(CoverageSource("first-epss", "unavailable", detail=str(exc)))
 
     # VEX suppression - runs after KEV/EPSS enrichment so kev_conflict is accurate,
     # and before gating. Suppressed findings are recorded, not silently dropped.
@@ -690,7 +901,8 @@ def _run_local_check_on_sbom(
             }
             sources_consulted.add("sbomqs")
         except CRAEvidenceError as exc:
-            coverage.append(CoverageSource("sbomqs", "unavailable", detail=str(exc)))
+            detail = str(exc).replace(str(sbom_path), str(original_path or sbom_path))
+            coverage.append(CoverageSource("sbomqs", "unavailable", detail=detail))
 
     mark_stale_sources(coverage)
     dimensions = build_dimensions(
@@ -701,11 +913,25 @@ def _run_local_check_on_sbom(
         indicative_count=len(indicative_findings),
     )
     assert_no_cra_pass(dimensions)
+    syft_version = None
+    if engine != "none":
+        syft_version = (
+            scanner.identity.syft_version
+            if offline
+            else get_embedded_syft_version()
+        )
     provenance = {
         "engine": engine,
-        "syft_version": _format_syft_version(get_embedded_syft_version()),
+        "syft_version": _format_syft_version(syft_version),
         "sbom_path": str(sbom_path),
     }
+    cyclonedx = isinstance(raw_sbom.get("components"), list)
+    provenance["sbom_format"] = "CycloneDX" if cyclonedx else "SPDX"
+    spec_version = raw_sbom.get("specVersion" if cyclonedx else "spdxVersion")
+    if isinstance(spec_version, str) and spec_version.strip():
+        provenance["sbom_spec_version"] = spec_version
+    if offline:
+        provenance["offline"] = True
     if generated_sbom is not None and sbom_output is not None:
         provenance["sbom_output"] = str(sbom_output)
     if engine == "grype-local":
@@ -714,6 +940,10 @@ def _run_local_check_on_sbom(
         provenance["sbom_quality"] = quality
     for source in coverage:
         provenance[source.source] = {"status": source.status, "as_of": source.as_of}
+        if source.scan_descriptor is not None:
+            provenance["matcher"] = source.scan_descriptor
+        if source.reason is not None:
+            provenance[source.source]["reason"] = source.reason
     result = LocalCheckResult(
         target=target,
         target_type=target_type,
@@ -737,7 +967,13 @@ def _run_local_check_on_sbom(
         inventory_coverage=inventory,
         sbom_observations=observations,
         sbom_graph_observations=graph_observations,
+        gate_notes=gate_notes,
     )
+    if strict and any(
+        source.source == "software-scope" and source.status == "skipped"
+        for source in coverage
+    ):
+        result.provenance["strict_failure"] = "no software components were assessed"
     if strict and any(
         source.status in {"stale", "unavailable"}
         or (source.source in {"grype-db", "cisa-kev", "first-epss"} and source.status == "unknown")
@@ -774,6 +1010,12 @@ def _enforce_gate(
     fail_on_score: int | None = None,
 ) -> None:
     if strict and any(
+        source.source == "software-scope" and source.status == "skipped"
+        for source in result.coverage
+    ):
+        msg = "Strict mode failed because no software components were assessed"
+        raise ScanEngineUnavailable(msg)
+    if strict and any(
         source.source == "grype-db" and source.status == "partial" for source in result.coverage
     ):
         msg = "Strict mode failed because the local vulnerability assessment is incomplete"
@@ -788,6 +1030,21 @@ def _enforce_gate(
 
     # Policy-ignored findings are shown in the report but excluded from every gate below.
     gated_findings = [f for f in result.findings if not f.ignored_by_policy]
+    if fail_on and fail_on.lower() == "known-exploited":
+        unaliased = [finding.id for finding in gated_findings if not finding.cve_aliases]
+        if unaliased:
+            shown = ", ".join(unaliased[:5]) + ("…" if len(unaliased) > 5 else "")
+            result.gate_notes.append(
+                f"{len(unaliased)} finding(s) have no CVE alias and are outside CISA's "
+                f"CVE-keyed scope; they do not alone make this gate inconclusive: {shown}."
+            )
+        ignored_count = sum(1 for finding in result.findings if finding.ignored_by_policy)
+        if ignored_count or result.suppressions or result.indicative_findings:
+            result.gate_notes.append(
+                "KEV gate exclusions: "
+                f"policy ignored={ignored_count}, VEX suppressed={len(result.suppressions)}, "
+                f"indicative={len(result.indicative_findings)}."
+            )
 
     # License policy (exit 16) - reads the per-component licenses already parsed from the SBOM.
     if deny_license:
@@ -805,20 +1062,32 @@ def _enforce_gate(
             msg = f"{len(violations)} component license(s) match the deny policy: {shown}"
             raise LicensePolicyExceeded(msg)
 
+    inconclusive_reasons: list[str] = []
+
     # SBOM quality (exit 14) - only when sbomqs actually ran.
     if fail_on_score is not None:
         quality = result.provenance.get("sbom_quality") or {}
         score = quality.get("score")
-        if score is not None and score < fail_on_score:
+        if score is None:
+            inconclusive_reasons.append(
+                "sbomqs did not produce a score for the requested SBOM quality threshold"
+            )
+        elif score < fail_on_score:
             raise SbomqsThresholdExceeded(float(score), float(fail_on_score))
 
     # Severity / known-exploited gate (exit 10/11/12/17).
     if fail_on:
-        summary = summarize_findings(gated_findings)
         fail_on = fail_on.lower()
-        if fail_on == "known-exploited" and summary["known_exploited"]:
-            raise KevGateExceeded(summary["known_exploited"])
-        if fail_on in SEVERITY_CODES:
+        if fail_on == "known-exploited":
+            qualified_hits = _qualified_kev_hits(result, gated_findings)
+            if qualified_hits:
+                raise KevGateExceeded(qualified_hits)
+            kev_reason = _kev_negative_reason(
+                result, require_cisa=any(f.cve_aliases for f in gated_findings)
+            )
+            if kev_reason:
+                inconclusive_reasons.append(kev_reason)
+        elif fail_on in SEVERITY_CODES:
             count = _count_at_or_above(gated_findings, fail_on)
             if count:
                 raise VulnerabilityThresholdExceeded(fail_on, count, SEVERITY_CODES[fail_on])
@@ -839,6 +1108,85 @@ def _enforce_gate(
             if count:
                 msg = f"new {level}"
                 raise VulnerabilityThresholdExceeded(msg, count, SEVERITY_CODES[level])
+
+    if inconclusive_reasons:
+        message = "The requested checks are inconclusive: " + "; ".join(
+            inconclusive_reasons
+        ) + "."
+        raise CRAEvidenceError(message, exit_code=30)
+
+
+def _qualified_kev_hits(result: LocalCheckResult, findings: list[Any]) -> int:
+    sources = {source.source: source for source in result.coverage}
+    grype = sources.get("grype-db")
+    grype_descriptor = grype.scan_descriptor if grype else None
+    captured = grype_descriptor.get("kev_captured") if isinstance(grype_descriptor, dict) else None
+    input_digest = grype_descriptor.get("kev_input") if isinstance(grype_descriptor, dict) else None
+    grype_positive_is_fresh = (
+        isinstance(input_digest, str)
+        and bool(input_digest)
+        and feed_freshness_status(captured, 7) == "fresh"
+    )
+    cisa = sources.get("cisa-kev")
+    cisa_positive_is_fresh = bool(
+        cisa and cisa.status == "present" and feed_freshness_status(cisa.as_of, 7) == "fresh"
+    )
+    return sum(
+        1
+        for finding in findings
+        if finding.known_exploited is True
+        and (
+            ("grype-db" in finding.known_exploited_sources and grype_positive_is_fresh)
+            or ("cisa-kev" in finding.known_exploited_sources and cisa_positive_is_fresh)
+        )
+    )
+
+
+def _kev_negative_reason(
+    result: LocalCheckResult, *, require_cisa: bool = True
+) -> str | None:
+    sources = {source.source: source for source in result.coverage}
+    cisa = sources.get("cisa-kev")
+    if not require_cisa:
+        cisa_reason = ""
+    elif cisa is None:
+        cisa_reason = "the CISA KEV catalog was unavailable"
+    elif cisa.status != "present":
+        cisa_reason = f"the CISA KEV catalog status is {cisa.status}"
+    elif feed_freshness_status(cisa.as_of, 7) != "fresh":
+        cisa_reason = "the CISA KEV catalog is stale or its date is unknown"
+    elif cisa.catalog_complete is not True:
+        cisa_reason = "the CISA KEV response did not establish a complete catalog"
+    else:
+        cisa_reason = ""
+
+    engine = result.provenance.get("engine")
+    software_scope = sources.get("software-scope")
+    if software_scope is not None and software_scope.status == "skipped":
+        match_reason = software_scope.detail or "the software assessment scope was skipped"
+    elif not result.components:
+        match_reason = "the SBOM has no assessed components"
+    elif engine == "grype-local":
+        grype = sources.get("grype-db")
+        if result.unassessed_packages is None or result.unassessed_packages:
+            match_reason = "local Grype left one or more packages unassessed"
+        elif grype is None or grype.status != "present":
+            match_reason = "local Grype matching coverage is not current and complete"
+        else:
+            match_reason = ""
+    elif engine == "osv-online":
+        osv = sources.get("osv.dev")
+        if osv is None or osv.status != "present":
+            match_reason = "OSV did not complete queries for the full software scope"
+        else:
+            match_reason = ""
+    else:
+        match_reason = "no supported complete vulnerability matching scope was established"
+
+    reasons = [reason for reason in (cisa_reason, match_reason) if reason]
+    if not reasons:
+        return None
+    return "a negative cannot be established because " + " and ".join(reasons)
 
 
 def _count_at_or_above(findings: list[Any], severity: str) -> int:

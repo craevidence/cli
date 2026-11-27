@@ -23,15 +23,19 @@ def apply_cve_alias_enrichment(
     findings: list[Finding],
     kev_cves: set[str] | None = None,
     epss_scores: dict[str, tuple[float, str | None]] | None = None,
+    *,
+    complete_kev: bool = False,
 ) -> None:
     kev_cves = {item.upper() for item in (kev_cves or set())}
     epss_scores = {key.upper(): value for key, value in (epss_scores or {}).items()}
     for finding in findings:
         cves = finding.cve_aliases
-        if kev_cves and cves:
-            finding.known_exploited = bool(cves & kev_cves)
-        elif finding.known_exploited is None and not cves:
-            finding.known_exploited = None
+        if cves & kev_cves:
+            finding.known_exploited = True
+            if "cisa-kev" not in finding.known_exploited_sources:
+                finding.known_exploited_sources.append("cisa-kev")
+        elif cves and complete_kev and finding.known_exploited is not True:
+            finding.known_exploited = False
 
         for cve in sorted(cves):
             if cve in epss_scores:
@@ -57,12 +61,31 @@ def fetch_kev_catalog(timeout: float = 20.0) -> tuple[set[str], CoverageSource]:
     cves: set[str] = set()
     for item in vulnerabilities:
         cve_id = item.get("cveID") if isinstance(item, dict) else None
-        if not isinstance(cve_id, str) or not cve_id.strip():
+        if not isinstance(cve_id, str) or not re.fullmatch(
+            r"CVE-[0-9]{4}-[0-9]{4,}", cve_id.strip(), re.IGNORECASE
+        ):
             msg = "CISA KEV vulnerability must contain a CVE ID"
             raise ValueError(msg)
         cves.add(cve_id.strip().upper())
-    as_of = data.get("dateReleased")
-    return cves, CoverageSource("cisa-kev", "present", as_of=_date_text(as_of))
+    as_of = _date_text(data.get("dateReleased"))
+    count = data.get("count")
+    catalog_complete = (
+        isinstance(count, int)
+        and not isinstance(count, bool)
+        and count > 0
+        and count == len(vulnerabilities) == len(cves)
+        and as_of is not None
+    )
+    detail = (
+        None if catalog_complete else "CISA response did not establish a complete dated catalog"
+    )
+    return cves, CoverageSource(
+        "cisa-kev",
+        "present",
+        as_of=as_of,
+        detail=detail,
+        catalog_complete=catalog_complete,
+    )
 
 
 def fetch_epss_scores(

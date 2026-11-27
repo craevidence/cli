@@ -10,7 +10,13 @@ from typing import Any, cast
 
 import httpx
 
-from cra_evidence_cli.local.models import Component, CoverageSource, Finding, normalize_severity
+from cra_evidence_cli.local.models import (
+    Component,
+    CoverageSource,
+    Finding,
+    components_for_vulnerability_review,
+    normalize_severity,
+)
 from cra_evidence_cli.local.version_applicability import (
     REASON_VERSION_CONFLICT,
     InvalidPurlEpoch,
@@ -40,11 +46,14 @@ class OSVClient:
         self,
         components: list[Component],
     ) -> tuple[list[Finding], CoverageSource]:
+        eligible = components_for_vulnerability_review(components)
         queries = []
         conflicts = 0
         invalid_epochs = 0
-        for component in components:
+        missing_purls = 0
+        for component in eligible:
             if not component.purl:
+                missing_purls += 1
                 continue
             try:
                 query = self._query_for(component)
@@ -55,6 +64,11 @@ class OSVClient:
             conflicts += "_applicability_evidence" in query
 
         details = []
+        excluded_context = len(components) - len(eligible)
+        if missing_purls:
+            details.append(
+                f"{missing_purls} software component(s) skipped: no package PURL for OSV.dev"
+            )
         if conflicts:
             details.append(
                 f"{conflicts} component occurrence(s) have conflicting explicit and PURL versions; "
@@ -66,9 +80,16 @@ class OSVClient:
                 "invalid or ambiguous RPM PURL epoch"
             )
         if not queries:
-            if details:
-                return [], CoverageSource("osv.dev", "partial", detail="; ".join(details))
-            return [], CoverageSource("osv.dev", "skipped", detail="No component PURLs found")
+            if not components:
+                return [], CoverageSource("osv.dev", "skipped", detail="No component entries")
+            if not eligible:
+                detail = (
+                    f"{excluded_context} context-only component(s) retained in inventory; "
+                    "no software package query was attempted"
+                )
+                return [], CoverageSource("osv.dev", "skipped", detail=detail)
+            detail = "; ".join(details) or "No component PURLs found"
+            return [], CoverageSource("osv.dev", "skipped", detail=detail)
 
         findings: list[Finding] = []
         skipped = 0
@@ -89,7 +110,13 @@ class OSVClient:
             details.append(f"{skipped} component(s) skipped: OSV.dev rejected the identifier")
         if details:
             return findings, CoverageSource("osv.dev", "partial", detail="; ".join(details))
-        return findings, CoverageSource("osv.dev", "present")
+        detail = (
+            f"{excluded_context} explicit context-only component(s) retained in inventory "
+            "and not queried as software"
+            if excluded_context
+            else None
+        )
+        return findings, CoverageSource("osv.dev", "present", detail=detail)
 
     def _query_batch(
         self, client: httpx.Client, queries: list[dict[str, Any]]
