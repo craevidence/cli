@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local checks report unavailable vulnerability feeds when the HTTP client cannot
   use the configured certificate bundle or proxy. A failed OSV fallback reports a
   scan error.
+- `eol-check` reports an unavailable lifecycle feed when its certificate bundle or proxy cannot be used.
 
 ## [4.12.0] - 2026-11-16
 

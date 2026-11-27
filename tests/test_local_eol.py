@@ -504,6 +504,51 @@ def test_invalid_consumed_feed_shapes_raise_typed_lookup_error(monkeypatch, fetc
         fetch("python") if fetch is fetch_cycles else fetch()
 
 
+@pytest.mark.parametrize(("fetch", "args"), [(fetch_products, ()), (fetch_cycles, ("python",))])
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "missing CA file",
+        "malformed CA",
+        "invalid proxy port",
+        "SOCKS proxy without transport",
+    ],
+)
+def test_feed_client_setup_failures_become_typed_lookup_error(
+    monkeypatch, tmp_path, fetch, args, setup
+):
+    """Catches EOL lookups bypassing the shared CA and proxy-aware feed client."""
+    if setup == "SOCKS proxy without transport":
+        import sys
+
+        monkeypatch.setitem(sys.modules, "socksio", None)
+        monkeypatch.setenv("ALL_PROXY", "socks5://127.0.0.1:1080")
+    elif setup == "invalid proxy port":
+        monkeypatch.setenv("HTTPS_PROXY", "http://localhost:badport")
+    else:
+        ca_bundle = tmp_path / "ca-bundle.pem"
+        if setup == "malformed CA":
+            ca_bundle.write_text("not a PEM certificate")
+        monkeypatch.setenv("SSL_CERT_FILE", str(ca_bundle))
+
+    with pytest.raises(EolLookupError):
+        fetch(*args)
+
+
+@pytest.mark.parametrize(("fetch", "args"), [(fetch_products, ()), (fetch_cycles, ("python",))])
+def test_unexpected_feed_client_setup_error_propagates(monkeypatch, fetch, args):
+    """Catches broad setup-error handling that would hide a programming bug."""
+
+    def fail_unexpectedly(**kwargs):
+        message = "unexpected EOL client setup error"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr("cra_evidence_cli.local.eol.httpx.Client", fail_unexpectedly)
+
+    with pytest.raises(RuntimeError, match="unexpected EOL client setup error"):
+        fetch(*args)
+
+
 @pytest.mark.parametrize(
     "failure",
     [httpx.ConnectError("offline"), json.JSONDecodeError("invalid", "", 0)],

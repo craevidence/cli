@@ -20,6 +20,7 @@ from urllib.parse import unquote
 
 import httpx
 
+from cra_evidence_cli.local.enrich import new_feed_client
 from cra_evidence_cli.local.models import Component
 
 ENDOFLIFE_ALL_URL = "https://endoflife.date/api/all.json"
@@ -119,7 +120,7 @@ class EolReport:
 def fetch_products(timeout: float = 20.0) -> set[str]:
     """Fetch the list of product slugs tracked by endoflife.date."""
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        with new_feed_client(timeout, source="endoflife.date", follow_redirects=True) as client:
             response = client.get(ENDOFLIFE_ALL_URL)
             response.raise_for_status()
             data = response.json()
@@ -136,7 +137,7 @@ def fetch_cycles(product: str, timeout: float = 20.0) -> list[dict]:
     """Fetch the cycle list for a single endoflife.date product slug."""
     url = ENDOFLIFE_PRODUCT_URL.format(product=product)
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        with new_feed_client(timeout, source="endoflife.date", follow_redirects=True) as client:
             response = client.get(url)
             response.raise_for_status()
             data = response.json()
