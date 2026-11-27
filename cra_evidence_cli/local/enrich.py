@@ -19,6 +19,18 @@ _RFC3339_DATE_TIME = re.compile(
 )
 
 
+def _new_feed_client(
+    timeout: float, *, follow_redirects: bool | None = None
+) -> httpx.Client:
+    try:
+        if follow_redirects is None:
+            return httpx.Client(timeout=timeout)
+        return httpx.Client(timeout=timeout, follow_redirects=follow_redirects)
+    except (OSError, httpx.InvalidURL, ValueError) as exc:
+        msg = f"Could not configure the enrichment feed client ({type(exc).__name__})"
+        raise httpx.TransportError(msg) from exc
+
+
 def apply_cve_alias_enrichment(
     findings: list[Finding],
     kev_cves: set[str] | None = None,
@@ -46,7 +58,7 @@ def apply_cve_alias_enrichment(
 
 
 def fetch_kev_catalog(timeout: float = 20.0) -> tuple[set[str], CoverageSource]:
-    with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+    with _new_feed_client(timeout, follow_redirects=True) as client:
         response = client.get(CISA_KEV_URL)
         response.raise_for_status()
         data = response.json()
@@ -95,7 +107,7 @@ def fetch_epss_scores(
         return {}, CoverageSource("first-epss", "skipped", detail="No CVE aliases found")
     scores: dict[str, tuple[float, str | None]] = {}
     publication_dates: list[str | None] = []
-    with httpx.Client(timeout=timeout) as client:
+    with _new_feed_client(timeout) as client:
         for batch in _chunks(sorted(cves), 100):
             response = client.get(FIRST_EPSS_URL, params={"cve": ",".join(batch)})
             response.raise_for_status()

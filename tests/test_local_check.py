@@ -1383,6 +1383,74 @@ def _run_check(args):
 
 
 @pytest.mark.parametrize(
+    ("setting", "expected_error"),
+    [
+        ("missing CA file", "FileNotFoundError"),
+        ("malformed PEM", "SSLError"),
+        ("regular file as parent", "NotADirectoryError"),
+        ("invalid proxy port", "InvalidURL"),
+    ],
+)
+def test_check_reports_feed_client_setup_as_unavailable(
+    monkeypatch, tmp_path, setting, expected_error
+):
+    """A local setup failure must be distinguishable from a failed network request."""
+    _install_fake_scanner(monkeypatch, [_critical_finding()])
+    ca_bundle = tmp_path / "ca-bundle.pem"
+    if setting == "invalid proxy port":
+        monkeypatch.setenv("HTTPS_PROXY", "http://localhost:badport")
+    else:
+        if setting != "missing CA file":
+            ca_bundle.write_text("not a PEM certificate")
+        if setting == "regular file as parent":
+            ca_bundle = ca_bundle / "child.pem"
+        monkeypatch.setenv("SSL_CERT_FILE", str(ca_bundle))
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("Feed setup should fail before the first HTTP request")
+
+    monkeypatch.setattr(httpx.Client, "send", unexpected_request)
+    monkeypatch.setattr(check_module, "fetch_kev_catalog", enrich.fetch_kev_catalog)
+    monkeypatch.setattr(check_module, "fetch_epss_scores", enrich.fetch_epss_scores)
+    sbom = tmp_path / "tls-trust-store.json"
+    _write_sbom(sbom)
+
+    result = _run_check(["--sbom", str(sbom)])
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    coverage = {row["source"]: row for row in report["coverage"]}
+    for name in ("cisa-kev", "first-epss"):
+        assert coverage[name]["status"] == "unavailable"
+        assert coverage[name]["detail"] == (
+            f"Could not configure the enrichment feed client ({expected_error})"
+        )
+    assert "cisa-kev" not in report["sources_consulted"]
+    assert "first-epss" not in report["sources_consulted"]
+
+
+def test_check_does_not_hide_unexpected_enrichment_programming_error(
+    monkeypatch, tmp_path
+):
+    """Catches broad exception handling that would mislabel a code bug as feed outage."""
+    _install_fake_scanner(monkeypatch, [_critical_finding()])
+    message = "unexpected enrichment programming error"
+
+    def fail_unexpectedly(*args, **kwargs):
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(check_module, "fetch_kev_catalog", enrich.fetch_kev_catalog)
+    monkeypatch.setattr(httpx, "Client", fail_unexpectedly)
+    sbom = tmp_path / "programming-error.json"
+    _write_sbom(sbom)
+
+    result = _run_check(["--sbom", str(sbom)])
+
+    assert isinstance(result.exception, RuntimeError)
+    assert str(result.exception) == message
+
+
+@pytest.mark.parametrize(
     ("timeout_args", "expected_timeout"),
     [([], 300), (["--scan-timeout", "47"], 47)],
 )
