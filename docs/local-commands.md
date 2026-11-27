@@ -5,7 +5,7 @@ account or an API key, and the `check`-family commands never contact CRA Evidenc
 unless you pass an explicit opt-in flag (`code-check --upload` is the one
 exception: it sends the scan results to your CRA Evidence account and needs an
 API key). Most checks use the network for vulnerability data and public datasets;
-`check --offline` is the no-network exception.
+`check --offline` and `validate-local` work without a network connection.
 
 Back to the [README](../README.md).
 
@@ -13,6 +13,22 @@ Global options such as `--output` and `--verbose` precede the subcommand:
 `craevidence --output json <subcommand> ...`. The `check` command additionally
 accepts `--output` directly as its own option, overriding the group-level value
 for that run; all other commands in this page use only the group-level form.
+
+## `validate-local`
+
+Check a supplier’s JSON BOM before uploading it.
+
+```sh
+craevidence validate-local --sbom supplier.json
+```
+
+The CLI includes schemas for CycloneDX 1.5, 1.6 and 1.7, and SPDX 2.3.
+For a schema error, it reports the first field to check. A JSON syntax error
+includes the line and column. Use `--output json` before the command for CI.
+
+Exit 0 means the file passed its schema check. Exit 1 means it is invalid.
+Exit 2 means the CLI could not check the file or its format. To check whether
+your account will accept an upload, use `craevidence validate --sbom FILE`.
 
 ## `check`
 

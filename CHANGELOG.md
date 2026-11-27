@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Check a supplier’s CycloneDX or SPDX JSON file offline with `validate-local --sbom FILE`. A format error identifies the field to correct.
+
 - `check --offline --sbom <file>` for network-free matching of a supplied JSON SBOM
   against an existing local Grype database. It does not generate SBOMs, use OSV
   fallback or live KEV/EPSS enrichment, and rejects the `sbomqs` quality options.

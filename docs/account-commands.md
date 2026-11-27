@@ -1235,7 +1235,8 @@ craevidence validate
   --sbom <path>              # Existing .json or .xml SBOM
 ```
 
-Exits with code 1 if the SBOM is invalid.
+Exits with code 1 if the SBOM is invalid. For a local JSON format check before upload, use
+[`validate-local`](local-commands.md#validate-local).
 
 ## `verify run`
 

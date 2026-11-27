@@ -1,0 +1,21 @@
+CycloneDX JSON schemas
+
+The CycloneDX community publishes the CycloneDX schemas under the Apache License,
+Version 2.0. The JSON Signature Format schema credits Anders Rundgren and the
+OpenKeyStore project. Each directory includes the upstream license. These are
+unmodified files from the following specification releases.
+
+CycloneDX 1.5.1
+https://github.com/CycloneDX/specification/tree/87bf83aa73cb3b1755ddd3d89f144353ab7beaf6/schema
+CycloneDX 1.6.2
+https://github.com/CycloneDX/specification/tree/e833d732337dd33aceb45ff1991f896796f1e5e7/schema
+CycloneDX 1.7.2
+https://github.com/CycloneDX/specification/tree/349314a9d7671d7d2ca5b711a725f49a73979da6/schema
+
+SPDX 2.3.1 JSON schema
+
+The SPDX project publishes the SPDX Specification under Creative Commons
+Attribution 3.0 Unported. The unmodified JSON schema and accompanying license
+are in spdx-2.3/.
+https://github.com/spdx/spdx-spec/tree/6f2cb47d13db19b12c23885573b22ef32ec1ada5/schemas
+https://creativecommons.org/licenses/by/3.0/

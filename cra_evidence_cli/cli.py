@@ -112,6 +112,11 @@ def cli(
     """
     ctx.ensure_object(dict)
 
+    if ctx.invoked_subcommand == "validate-local":
+        ctx.obj["config"] = CRAEvidenceConfig(output_format=output.lower())
+        ctx.obj["verbose"] = verbose
+        return
+
     try:
         config = load_config(
             api_key=api_key,
@@ -213,6 +218,7 @@ cli.add_command(components.components)
 cli.add_command(evidence.evidence)
 
 cli.add_command(validate.validate_sbom_command)
+cli.add_command(validate.validate_local_sbom_command)
 
 cli.add_command(verify.verify)
 

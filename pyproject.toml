@@ -30,6 +30,8 @@ keywords = ["sbom", "cra", "cybersecurity", "compliance", "cicd"]
 dependencies = [
     "click>=8.1.0",
     "httpx>=0.27.0",
+    "jsonschema[format-nongpl]>=4.25.1",
+    "referencing>=0.28.4",
     "pyyaml>=6.0",
     "rich>=13.0.0",
     "pydantic>=2.0.0",
@@ -48,9 +50,6 @@ dev = [
     # Pinned build frontend so scripts/check_dist.py and the documented
     # release checks run in a fresh development environment.
     "build==1.5.0",
-    # Test-only: validates emitted CSAF documents against the official CSAF 2.0
-    # schema. The [format] extra enables the uri/date-time format checks.
-    "jsonschema[format]>=4.18",
 ]
 
 [project.urls]
@@ -68,7 +67,7 @@ where = ["."]
 include = ["cra_evidence_cli*"]
 
 [tool.setuptools.package-data]
-cra_evidence_cli = ["assessment/templates/*.yaml", "local/*.cs", "local/*.java", "local/*.py", "local/rules/**/*.yaml", "local/rules/LICENSE", "local/rules/README.md", "local/semantic_evidence.schema.json", "local/java_semantic_evidence.schema.json", "local/csharp_semantic_evidence.schema.json", "local/rust_semantic_evidence.schema.json", "local/c_semantic_evidence.schema.json", "local/cpp_semantic_evidence.schema.json", "local/semantic-evidence-NOTICE", "_engine/*"]
+cra_evidence_cli = ["assessment/templates/*.yaml", "local/*.cs", "local/*.java", "local/*.py", "local/rules/**/*.yaml", "local/rules/LICENSE", "local/rules/README.md", "local/semantic_evidence.schema.json", "local/java_semantic_evidence.schema.json", "local/csharp_semantic_evidence.schema.json", "local/rust_semantic_evidence.schema.json", "local/c_semantic_evidence.schema.json", "local/cpp_semantic_evidence.schema.json", "local/semantic-evidence-NOTICE", "local/schemas/NOTICE", "local/schemas/*/*.json", "local/schemas/*/LICENSE", "_engine/*"]
 
 [tool.black]
 line-length = 100

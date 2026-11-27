@@ -113,23 +113,23 @@ def test_engine_free_sdist_check_rejects_bundled_engine():
     assert engine_path in errors[0]
 
 
-def test_semantic_evidence_assets_are_required_exactly_once():
+def test_required_package_assets_are_present_exactly_once():
     valid = [
         f"craevidence-4.2.0/{suffix}"
-        for suffix in check_dist.SEMANTIC_ASSET_SUFFIXES
+        for suffix in check_dist.REQUIRED_ASSET_SUFFIXES
     ]
 
-    assert check_dist._check_semantic_assets("artifact", valid) == []
+    assert check_dist._check_required_assets("artifact", valid) == []
 
-    missing = check_dist._check_semantic_assets("artifact", valid[:-1])
+    missing = check_dist._check_required_assets("artifact", valid[:-1])
     assert len(missing) == 1
-    assert check_dist.SEMANTIC_ASSET_SUFFIXES[-1] in missing[0]
+    assert check_dist.REQUIRED_ASSET_SUFFIXES[-1] in missing[0]
 
-    duplicated = check_dist._check_semantic_assets(
+    duplicated = check_dist._check_required_assets(
         "artifact", [*valid, valid[0]]
     )
     assert len(duplicated) == 1
-    assert check_dist.SEMANTIC_ASSET_SUFFIXES[0] in duplicated[0]
+    assert check_dist.REQUIRED_ASSET_SUFFIXES[0] in duplicated[0]
 
 
 def test_wheel_size_release_limit_is_enforced(tmp_path):

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from cra_evidence_cli.client import CRAEvidenceClient
 from cra_evidence_cli.config import validate_config
@@ -106,3 +107,60 @@ def validate_sbom_command(
         if hasattr(e, "request_id") and e.request_id:
             console.print(f"[dim]Request ID: {e.request_id}[/dim]")
         sys.exit(e.exit_code)
+
+
+@click.command("validate-local")
+@click.option(
+    "--sbom",
+    "sbom_path",
+    required=True,
+    type=click.Path(path_type=Path, readable=False),
+    help="Path to a CycloneDX or SPDX JSON SBOM",
+)
+@click.pass_context
+def validate_local_sbom_command(ctx: click.Context, sbom_path: Path) -> None:
+    """Validate a JSON SBOM against a bundled schema without account access."""
+    from cra_evidence_cli.local.sbom_schema import validate_local_sbom
+
+    output_format = ctx.obj["config"].output_format.lower()
+    if output_format not in {"text", "json"}:
+        message = "validate-local supports only --output text or --output json."
+        raise click.UsageError(message, ctx)
+
+    result = validate_local_sbom(sbom_path)
+    exit_code = {"valid": 0, "invalid": 1, "unsupported": 2, "unavailable": 2}[result["status"]]
+    if output_format == "json":
+        click.echo(json.dumps(result, ensure_ascii=True, indent=2))
+        if exit_code:
+            sys.exit(exit_code)
+        return
+
+    status = result["status"]
+    if status == "valid":
+        console.print(
+            f"[green]Valid[/green] {result['format']} JSON SBOM, version {result['spec_version']}."
+        )
+        console.print(
+            "Schema validation does not assess inventory completeness or vulnerabilities."
+        )
+    elif status == "unsupported":
+        console.print(
+            "[yellow]Unsupported[/yellow] SBOM. Local JSON schemas cover "
+            "CycloneDX 1.5, 1.6 and 1.7, and SPDX 2.3."
+        )
+        console.print("Use [bold]craevidence validate --sbom FILE[/bold] for account validation.")
+    elif status == "unavailable":
+        console.print("[red]Local validation unavailable.[/red]")
+    else:
+        console.print(f"[red]Invalid[/red] {result['format'] or 'SBOM'} JSON document.")
+
+    error = result.get("error")
+    if error:
+        location = error["path"]
+        shown_location = (
+            escape(json.dumps(location, ensure_ascii=True)) if location else "document root"
+        )
+        console.print(f"Error at {shown_location}: {error['message']}")
+
+    if exit_code:
+        sys.exit(exit_code)

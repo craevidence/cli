@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).parent.parent
 RULES_ROOT = REPO_ROOT / "cra_evidence_cli" / "local" / "rules"
 
 EXPECTED_RULE_COUNT = 104
-SEMANTIC_ASSET_SUFFIXES = (
+REQUIRED_ASSET_SUFFIXES = (
     "cra_evidence_cli/local/csharp_symbol_analyzer.cs",
     "cra_evidence_cli/local/java_symbol_analyzer.java",
     "cra_evidence_cli/local/rust_semantic_analyzer.py",
@@ -44,6 +44,22 @@ SEMANTIC_ASSET_SUFFIXES = (
     "cra_evidence_cli/local/c_semantic_evidence.schema.json",
     "cra_evidence_cli/local/cpp_semantic_evidence.schema.json",
     "cra_evidence_cli/local/semantic-evidence-NOTICE",
+    "cra_evidence_cli/local/schemas/NOTICE",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.5/LICENSE",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.5/bom-1.5.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.5/jsf-0.82.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.5/spdx.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.6/LICENSE",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.6/bom-1.6.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.6/jsf-0.82.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.6/spdx.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.7/LICENSE",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.7/bom-1.7.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.7/cryptography-defs.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.7/jsf-0.82.schema.json",
+    "cra_evidence_cli/local/schemas/cyclonedx-1.7/spdx.schema.json",
+    "cra_evidence_cli/local/schemas/spdx-2.3/LICENSE",
+    "cra_evidence_cli/local/schemas/spdx-2.3/spdx-schema.json",
 )
 ENGINE_BINARY_SUFFIX = "cra_evidence_cli/_engine/grype"
 OPENGREP_BINARY_SUFFIX = "cra_evidence_cli/_engine/opengrep"
@@ -152,19 +168,19 @@ def _check(artifact_label: str, names: list[str]) -> list[str]:
             f"{artifact_label}: expected one Opengrep release lock, found {lock_entries}"
         )
 
-    errors.extend(_check_semantic_assets(artifact_label, names))
+    errors.extend(_check_required_assets(artifact_label, names))
 
     return errors
 
 
-def _check_semantic_assets(artifact_label: str, names: list[str]) -> list[str]:
+def _check_required_assets(artifact_label: str, names: list[str]) -> list[str]:
     errors: list[str] = []
     normalized = [name.replace("\\", "/") for name in names]
-    for suffix in SEMANTIC_ASSET_SUFFIXES:
+    for suffix in REQUIRED_ASSET_SUFFIXES:
         matching = [name for name in normalized if name.endswith(suffix)]
         if len(matching) != 1:
             errors.append(
-                f"{artifact_label}: expected one semantic evidence asset "
+                f"{artifact_label}: expected one required package asset "
                 f"{suffix}, found {matching}"
             )
     return errors
