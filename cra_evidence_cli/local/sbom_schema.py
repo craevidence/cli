@@ -36,6 +36,7 @@ _SCHEMAS = {
     ("cyclonedx", "1.7"): ("cyclonedx-1.7", "bom-1.7.schema.json"),
     ("spdx", "2.3"): ("spdx-2.3", "spdx-schema.json"),
 }
+_SIMPLE_HTTP_URL = re.compile(r"https?://[A-Za-z0-9][A-Za-z0-9.-]*(?:/[A-Za-z0-9._~/-]*)?")
 MAX_SBOM_BYTES = 150 * 1024 * 1024
 
 
@@ -73,6 +74,15 @@ def _canonical_json_key(value: Any) -> Any:
             frozenset((key, _canonical_json_key(item)) for key, item in value.items()),
         )
     return value
+
+
+def _iri_format_character(match: re.Match[str]) -> str:
+    character = match.group()
+    codepoint = ord(character)
+    if (codepoint & 0xFFFF) >= 0xFFFE or 0xE0000 <= codepoint < 0xE1000:
+        return character
+    # The IRI grammar accepts BMP representatives of RFC 3987's ucschar and iprivate.
+    return "\ue000" if codepoint >= 0xF0000 else "\u00e9"
 
 
 def _identity(document: object) -> tuple[str | None, str | None, str | None]:
@@ -165,6 +175,14 @@ def _schema_and_registry(family: str, version: str) -> tuple[dict[str, Any], Any
             return instance.is_finite() and instance == instance.to_integral_value()
         return base_type_checker.is_type(instance, "integer")
 
+    def validate_format(validator: Any, name: str, instance: Any, schema: Any):
+        # These complete ASCII HTTP(S) URLs are IRIs under RFC 3987 section 3.1.
+        if name == "iri-reference" and isinstance(instance, str):
+            if _SIMPLE_HTTP_URL.fullmatch(instance):
+                return
+            instance = re.sub(r"[\U00010000-\U0010FFFF]", _iri_format_character, instance)
+        yield from base_validator.VALIDATORS["format"](validator, name, instance, schema)
+
     def validate_unique_items(validator: Any, unique: bool, instance: Any, _: Any):
         if not unique or not validator.is_type(instance, "array"):
             return
@@ -179,7 +197,7 @@ def _schema_and_registry(family: str, version: str) -> tuple[dict[str, Any], Any
     type_checker = base_validator.TYPE_CHECKER.redefine("integer", is_integer)
     validator_type = validators.extend(
         base_validator,
-        {"uniqueItems": validate_unique_items},
+        {"format": validate_format, "uniqueItems": validate_unique_items},
         type_checker=type_checker,
     )
     return schema, registry, validator_type

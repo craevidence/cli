@@ -102,6 +102,7 @@ These commands do not need `CRA_EVIDENCE_API_KEY`:
 | Command | Purpose |
 |---|---|
 | `check` | Scan a directory, image, or SBOM and gate CI with `--fail-on`. |
+| `validate-local` | Check a supplier's CycloneDX or SPDX JSON file offline and report the first invalid field. |
 | `eol-check` | Flag end-of-life and support status from local SBOM components. |
 | `egress-check` | Inventory external interfaces and data-egress indicators. |
 | `secrets-check` | Scan the working tree for candidate hard-coded secrets. |

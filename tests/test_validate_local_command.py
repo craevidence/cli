@@ -122,6 +122,58 @@ def test_cyclonedx_16_uses_packaged_license_list_without_loading_account_or_netw
     assert payload["spec_version"] == "1.6"
 
 
+@pytest.mark.parametrize(
+    ("url", "valid"),
+    [
+        ("https://example.invalid/packages/a_B-2.0/~docs", True),
+        ("http://example.invalid", True),
+        ("https://例え.invalid/製品", True),
+        ("https://example.invalid/\U0001f600", True),
+        ("https://example.invalid/\U00010000\U000dfffd\U000e1000\U000efffd", True),
+        ("https://example.invalid/?q=\U000f0000\U000ffffd\U00100000\U0010fffd", True),
+        ("http\U0001f600://example.invalid", False),
+        ("https://example.invalid/\U0001fffe", False),
+        ("https://example.invalid/?q=\U0010ffff", False),
+        ("https://example.invalid/\U000e0fff", False),
+        ("https://example.invalid/\U000f0001", False),
+        ("https://example.invalid/#\U00100001", False),
+        ("../release%20notes?part=2#history", True),
+        ("https://example.invalid/product\n", False),
+        ("https://example.invalid/bad%2Z", False),
+        ("https://example.invalid/製 品", False),
+    ],
+)
+def test_external_reference_urls_preserve_iri_syntax(tmp_path, url, valid):
+    result = invoke_local(
+        tmp_path,
+        {
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "externalReferences": [{"type": "website", "url": url}],
+        },
+    )
+
+    assert result.exit_code == (0 if valid else 1), result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == ("valid" if valid else "invalid")
+    if not valid:
+        assert payload["error"]["path"] == "/externalReferences/0/url"
+
+
+def test_http_url_does_not_satisfy_a_date_time_format(tmp_path):
+    result = invoke_local(
+        tmp_path,
+        {
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "metadata": {"timestamp": "https://example.invalid/release"},
+        },
+    )
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["path"] == "/metadata/timestamp"
+
+
 def test_cyclonedx_17_accepts_a_field_introduced_in_that_version(tmp_path):
     result = invoke_local(
         tmp_path,
