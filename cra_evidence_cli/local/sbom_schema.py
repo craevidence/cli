@@ -9,6 +9,7 @@ import stat
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from importlib.resources import files
+from ipaddress import AddressValueError, IPv6Address
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
@@ -83,6 +84,15 @@ def _iri_format_character(match: re.Match[str]) -> str:
         return character
     # The IRI grammar accepts BMP representatives of RFC 3987's ucschar and iprivate.
     return "\ue000" if codepoint >= 0xF0000 else "\u00e9"
+
+
+def _iri_ipv6_literal(match: re.Match[str]) -> str:
+    try:
+        address = IPv6Address(match[1])
+    except AddressValueError:
+        return match[0]
+    # Keep the brackets so the IRI grammar still enforces their position.
+    return f"[{address.exploded}]"
 
 
 def _identity(document: object) -> tuple[str | None, str | None, str | None]:
@@ -180,6 +190,7 @@ def _schema_and_registry(family: str, version: str) -> tuple[dict[str, Any], Any
         if name == "iri-reference" and isinstance(instance, str):
             if _SIMPLE_HTTP_URL.fullmatch(instance):
                 return
+            instance = re.sub(r"\[([A-Fa-f0-9:.]{2,45})\]", _iri_ipv6_literal, instance, count=1)
             instance = re.sub(r"[\U00010000-\U0010FFFF]", _iri_format_character, instance)
         yield from base_validator.VALIDATORS["format"](validator, name, instance, schema)
 
