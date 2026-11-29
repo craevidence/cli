@@ -12,6 +12,14 @@
 # gets reviewed here instead of staying suppressed.
 #
 # Gate scanner: Grype 0.116.1, pinned in scripts/check-image-gate.sh.
+# Reviewed 2026-11-29 on the 4.13.0 AMD64 and ARM64 builds with the
+# craevidence-v0.122.1-p1 engine (Go 1.26.11). Grype 0.116.1 with database
+# v6.1.10 built 2026-11-29T06:20:13Z reports no matches with a published fix.
+# The pinned Grype 0.111.0 comparison reports GO-2026-5932 (Unknown) in
+# golang.org/x/crypto v0.58.0 on both architectures. The full inventory and
+# previous 4.12.0 review remain in grype-watchlist.yaml. No waiver is added.
+#
+# Previous review:
 # Reviewed 2026-11-16 against DB schema v6.1.10 built 2026-11-15T06:19:39Z,
 # for the 4.12.0 release images on AMD64 and ARM64. Exact image IDs, base
 # digests and scan hashes are recorded in grype-watchlist.yaml alongside the

@@ -14,6 +14,151 @@
 # a rebuilt CRA Evidence engine, with a reviewed waiver in grype.yaml only if
 # neither exists yet.
 #
+# Current review: 2026-11-29, local 4.13.0 builds.
+# Bundled engine: craevidence-v0.122.1-p1 (Go 1.26.11).
+# BASE_IMAGE_BUILDER: dhi.io/python:3.14-dev@sha256:4da8a545683aa049dcdf29c373e9eae24448efccee92eac78a8ced38487e2c32
+# BASE_IMAGE: dhi.io/python:3.14@sha256:12b99f729cdcf34f78402e3f61b2fe3df63f4099416e8e5212e411631e288151
+# amd64 image ID: sha256:e8135ade7fb3b0701bf85c62ae4554773ff2c5409a770ef3e15c4bd9c4bf0a9b
+# amd64 JSON SHA-256: 107b5a911e1cdaad01f45d9e98361acdc98d800a834ce264987e9fbaa4baf47b
+# amd64 rows: 283 reported, 337 ignored by scanner defaults.
+# arm64 image ID: sha256:e2188b0adb1e783b239691a5fa3179f142a53bcf025351a2e636db83d57408b7
+# arm64 JSON SHA-256: 12cadc5f82826e02d6baf1cb8240f47aa49b8fe53f818ca5a2301802f6b65526
+# arm64 rows: 283 reported, 337 ignored by scanner defaults.
+# Grype 0.116.1, database v6.1.10 built 2026-11-29T06:20:13Z.
+# Database archive SHA-256: 93ca664d02b2896bfcd4bc85859d15898d306760c6c156d192fccd3b06d93f23
+# Full JSON inventory uses default scanner rules and no user waivers.
+
+watchlist:
+  dhi_base_packages:
+    - package: gcc-14-base 14.2.0-19+deb13u0+dhi9
+      also: [libgcc-s1 14.2.0-19+deb13u0+dhi9, libstdc++-14-dev 14.2.0-19+deb13u0+dhi9, libstdc++6 14.2.0-19+deb13u0+dhi9]
+      advisories:
+        - { id: CVE-2026-102010, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-114690, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-114691, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-115455, severity: Negligible, fix_state: wont-fix }
+        - { id: CVE-2026-115456, severity: Low, fix_state: wont-fix }
+        - { id: CVE-2026-125709, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-95619, severity: High, fix_state: wont-fix }
+    - package: libbz2-1.0 1.0.8-6+deb13u0+dhi2
+      advisories:
+        - { id: CVE-2026-42250, severity: Medium, fix_state: wont-fix }
+    - package: libc6 2.41-12+deb13u5+dhi1
+      also: [libc6-dev 2.41-12+deb13u5+dhi1]
+      advisories:
+        - { id: CVE-2010-4756, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2018-20796, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2019-1010022, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2019-1010023, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2019-1010024, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2019-1010025, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2019-9192, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2026-100290, severity: Low, fix_state: wont-fix }
+        - { id: CVE-2026-115819, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-121757, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-121758, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-124024, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-126765, severity: Low, fix_state: wont-fix }
+        - { id: CVE-2026-84243, severity: High, fix_state: wont-fix }
+    - package: libclang-common-18-dev 1:18.1.8-18+b1
+      also: [libclang1-18 1:18.1.8-18+b1, libllvm18 1:18.1.8-18+b1]
+      advisories:
+        - { id: CVE-2024-7883, severity: Low, fix_state: wont-fix }
+        - { id: CVE-2026-13573, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2026-13574, severity: Negligible, fix_state: not-fixed }
+    - package: libexpat1 2.9.0-1~deb13u1+dhi3
+      advisories:
+        - { id: CVE-2025-66382, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-113351, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-115506, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-117610, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-118370, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-124317, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-128241, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-134703, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137951, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137992, severity: High, fix_state: not-fixed }
+    - package: libncursesw6 6.5+20250216-2+deb13u0+dhi5
+      also: [libtinfo6 6.5+20250216-2+deb13u0+dhi5, ncurses-base 6.5+20250216-2+deb13u0+dhi5, ncurses-bin 6.5+20250216-2+deb13u0+dhi5]
+      advisories:
+        - { id: CVE-2025-6141, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2025-69720, severity: High, fix_state: wont-fix }
+    - package: libsqlite3-0 3.46.1-7+deb13u2+dhi4
+      advisories:
+        - { id: CVE-2021-45346, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2025-70873, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2026-119371, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-119372, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-119373, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-119374, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-119375, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-119376, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-119377, severity: Low, fix_state: wont-fix }
+        - { id: CVE-2026-119378, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-119379, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-119591, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-50812, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-50813, severity: Medium, fix_state: wont-fix }
+    - package: libssl3t64 3.5.9-1~deb13u1+dhi2
+      also: [openssl 3.5.9-1~deb13u1+dhi2, openssl-provider-legacy 3.5.9-1~deb13u1+dhi2]
+      advisories:
+        - { id: CVE-2026-107493, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-107494, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-107496, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-121481, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-121482, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-124709, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-35190, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-84785, severity: Unknown, fix_state: wont-fix }
+        - { id: CVE-2026-84786, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-88822, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-88823, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-95690, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-95691, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-95692, severity: High, fix_state: wont-fix }
+    - package: libuuid1 2.41.5-0+deb13u1+dhi3
+      advisories:
+        - { id: CVE-2022-0563, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2026-3184, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-76642, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-78408, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-78409, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-78410, severity: High, fix_state: wont-fix }
+    - package: libxml2 2.12.7+dfsg+really2.9.14-2.1+deb13u3
+      advisories:
+        - { id: CVE-2026-11979, severity: Negligible, fix_state: not-fixed }
+        - { id: CVE-2026-137067, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137068, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137069, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137072, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137073, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137074, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-137075, severity: Low, fix_state: not-fixed }
+        - { id: CVE-2026-137082, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-6653, severity: Critical, fix_state: wont-fix }
+        - { id: CVE-2026-74860, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-76781, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-86137, severity: Medium, fix_state: not-fixed }
+        - { id: CVE-2026-86138, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-86139, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-86140, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-86141, severity: Low, fix_state: not-fixed }
+        - { id: CVE-2026-86142, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-86143, severity: High, fix_state: not-fixed }
+        - { id: CVE-2026-86144, severity: High, fix_state: not-fixed }
+
+  engine_go_modules:
+    - package: github.com/blakesmith/ar v0.0.0-20190502131153-809d4375e1fb
+      advisories:
+        - { id: GO-2026-6905, severity: Unknown, fix_state: "" }
+
+  comparison_inventory:
+    # Grype 0.111.0 fixed findings. This inventory does not control the gate.
+    - package: golang.org/x/crypto v0.58.0
+      advisories:
+        - { id: GO-2026-5932, severity: Unknown, fix_state: fixed, fixed_in: [0.58.1-0.20261009181718-2f1f834330b2] }
+
+# The 4.12.0 review below records the previous release.
 # Provenance of the scan-derived sections (everything except
 # build_info_audit):
 #   command: grype --config empty.yaml -o json docker:sha256:<image ID>
@@ -38,7 +183,7 @@
 # Older dated exposure notes below are historical observations, not fresh proof.
 # Review at every release.
 
-watchlist:
+watchlist_4_12_0:
   dhi_base_packages:
     # Debian Trixie packages from the hardened runtime base. fix_state is the
     # per-advisory state reported by the scan above: "wont-fix" is an explicit
