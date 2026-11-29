@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardware CSV upload errors identify the affected row and column when available.
 - `release --superseded-by` and `upload-sbom --supersedes` help and output no longer say the
   old version is archived; they say it is marked deprecated and linked to its successor.
+- The hardened Python 3.14 builder and runtime base-image digests are refreshed and remain pinned by digest.
 
 ### Fixed
 
