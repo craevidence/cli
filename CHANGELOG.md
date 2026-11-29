@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.13.0] - 2026-11-29
+
 ### Added
 
 - Check a supplier’s CycloneDX or SPDX JSON file offline with `validate-local --sbom FILE`. A format error identifies the field to correct.
@@ -1105,7 +1107,8 @@ for the bundled tool and base image updates.
 _The public release history starts at 3.6.0. Earlier versions were internal
 development builds and are not itemized._
 
-[Unreleased]: https://github.com/craevidence/cli/compare/v4.12.0...HEAD
+[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.0...HEAD
+[4.13.0]: https://github.com/craevidence/cli/compare/v4.12.0...v4.13.0
 [4.12.0]: https://github.com/craevidence/cli/compare/v4.11.1...v4.12.0
 [4.11.1]: https://github.com/craevidence/cli/compare/v4.11.0...v4.11.1
 [4.11.0]: https://github.com/craevidence/cli/compare/v4.10.0...v4.11.0
