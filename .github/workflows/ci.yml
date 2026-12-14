@@ -228,12 +228,18 @@ jobs:
         env:
           ENGINE_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
           ENGINE_DIGEST: sha256:fe6be2606808cc1482e111fd15b3789666fdf9e2b576f13f8be71ba74d3188ac
+          ENGINE_SIGNER_IDENTITY_REGEX: '^https://github\.com/craevidence/grype/\.github/workflows/craev-release\.yml@refs/tags/craevidence/v[0-9]+\.[0-9]+\.[0-9]+-p[0-9]+$'
+          ENGINE_OIDC_ISSUER: https://token.actions.githubusercontent.com
         run: |
           set -euo pipefail
           ENGINE_IMAGE="${ENGINE_REGISTRY}/craevidence/grype-engine@${ENGINE_DIGEST}"
           payload="${RUNNER_TEMP}/craevidence-promoted-engine"
           mkdir -p "${payload}"
           docker pull "${ENGINE_IMAGE}" >/dev/null
+          cosign verify \
+            --certificate-identity-regexp "${ENGINE_SIGNER_IDENTITY_REGEX}" \
+            --certificate-oidc-issuer "${ENGINE_OIDC_ISSUER}" \
+            "${ENGINE_IMAGE}" >/dev/null
           container=$(docker create "${ENGINE_IMAGE}")
           if [ -z "${container}" ]; then
             echo "::error::could not create a container from the promoted engine image"

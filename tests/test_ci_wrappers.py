@@ -353,6 +353,61 @@ def test_all_engine_image_pins_use_the_dockerfile_digest():
     assert set(workflow_digests) == set(dockerfile_digests)
 
 
+def test_engine_image_signature_is_verified_before_its_payload_is_used():
+    """Fails when the engine is extracted or built without a signature check
+    bound to the engine release workflow, when the check runs after the
+    payload is copied, when a failed check can be ignored, or when a publish
+    job can run without the job that performs the check."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    jobs = workflow["jobs"]
+    build_steps = jobs["build-and-sbom"]["steps"]
+    names = [step.get("name", "") for step in build_steps]
+    extract_index = names.index("Extract the promoted engine payload")
+    extract = build_steps[extract_index]
+    script = extract["run"]
+    lines = [line.strip() for line in script.splitlines()]
+
+    assert extract["env"]["ENGINE_SIGNER_IDENTITY_REGEX"] == (
+        r"^https://github\.com/craevidence/grype/\.github/workflows/craev-release\.yml"
+        r"@refs/tags/craevidence/v[0-9]+\.[0-9]+\.[0-9]+-p[0-9]+$"
+    )
+    assert (
+        extract["env"]["ENGINE_OIDC_ISSUER"]
+        == "https://token.actions.githubusercontent.com"
+    )
+    assert lines[0] == "set -euo pipefail"
+    verify = lines.index("cosign verify \\")
+    verify_command = " ".join(lines[verify : verify + 4])
+    assert (
+        '--certificate-identity-regexp "${ENGINE_SIGNER_IDENTITY_REGEX}"'
+        in verify_command
+    )
+    assert '--certificate-oidc-issuer "${ENGINE_OIDC_ISSUER}"' in verify_command
+    assert verify_command.endswith('"${ENGINE_IMAGE}" >/dev/null')
+    assert "||" not in verify_command
+    assert "--insecure" not in script
+    assert lines.index('docker pull "${ENGINE_IMAGE}" >/dev/null') < verify
+    create = next(
+        index
+        for index, line in enumerate(lines)
+        if line.startswith("container=$(docker create")
+    )
+    copy = next(index for index, line in enumerate(lines) if line.startswith("docker cp "))
+    assert verify < create < copy
+
+    cosign_install = next(
+        index
+        for index, step in enumerate(build_steps)
+        if step.get("uses", "").startswith("sigstore/cosign-installer@")
+    )
+    assert cosign_install < extract_index
+    assert extract_index < names.index("Build CLI Docker image")
+    assert "build-and-sbom" in jobs["publish-images"]["needs"]
+    assert "build-and-sbom" in jobs["publish-pypi"]["needs"]
+
+
 def test_engine_image_has_no_private_registry_default():
     for relative in ("Dockerfile", ".github/workflows/ci.yml"):
         text = (REPO_ROOT / relative).read_text(encoding="utf-8")
