@@ -56,7 +56,7 @@
 # for another location. An image must provide the supported CRA Evidence engine
 # contract, including /grype, /LICENSE and /NOTICE.
 ARG GRYPE_ENGINE_REGISTRY
-ARG GRYPE_ENGINE_DIGEST=sha256:fe6be2606808cc1482e111fd15b3789666fdf9e2b576f13f8be71ba74d3188ac
+ARG GRYPE_ENGINE_DIGEST=sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
 ARG GRYPE_ENGINE_IMAGE=${GRYPE_ENGINE_REGISTRY}/craevidence/grype-engine@${GRYPE_ENGINE_DIGEST}
 
 ARG BASE_IMAGE_BUILDER=dhi.io/python:3.14-dev@sha256:d57d6bd538df965b1ccf7869a248d11916db1ba55faa2f113d7263f84169835f

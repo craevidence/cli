@@ -227,7 +227,7 @@ jobs:
         if: steps.ecr-login.outcome == 'success'
         env:
           ENGINE_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          ENGINE_DIGEST: sha256:fe6be2606808cc1482e111fd15b3789666fdf9e2b576f13f8be71ba74d3188ac
+          ENGINE_DIGEST: sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
           ENGINE_SIGNER_IDENTITY_REGEX: '^https://github\.com/craevidence/grype/\.github/workflows/craev-release\.yml@refs/tags/craevidence/v[0-9]+\.[0-9]+\.[0-9]+-p[0-9]+$'
           ENGINE_OIDC_ISSUER: https://token.actions.githubusercontent.com
         run: |
@@ -312,7 +312,7 @@ jobs:
       - name: Build CLI Docker image
         if: steps.ecr-login.outcome == 'success'
         env:
-          ENGINE_ARG: --build-arg GRYPE_ENGINE_REGISTRY=${{ steps.ecr-login.outputs.registry }} --build-arg GRYPE_ENGINE_DIGEST=sha256:fe6be2606808cc1482e111fd15b3789666fdf9e2b576f13f8be71ba74d3188ac
+          ENGINE_ARG: --build-arg GRYPE_ENGINE_REGISTRY=${{ steps.ecr-login.outputs.registry }} --build-arg GRYPE_ENGINE_DIGEST=sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
         run: |
           if [ "${{ steps.dhi-login.outcome }}" = "success" ]; then
             docker build ${ENGINE_ARG} -t craevidence:${{ steps.version.outputs.version }} .
@@ -885,7 +885,7 @@ jobs:
       - name: Bind the release image engine to the release source
         if: steps.existing.outputs.digest == ''
         env:
-          ENGINE_DIGEST: sha256:fe6be2606808cc1482e111fd15b3789666fdf9e2b576f13f8be71ba74d3188ac
+          ENGINE_DIGEST: sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
         run: |
           set -euo pipefail
           expected=$(sed -n 's|^ARG GRYPE_ENGINE_DIGEST=\(sha256:[a-f0-9]\{64\}\)$|\1|p' release-src/Dockerfile)
@@ -914,7 +914,7 @@ jobs:
           push: true
           build-args: |
             GRYPE_ENGINE_REGISTRY=${{ steps.ecr-login.outputs.registry }}
-            GRYPE_ENGINE_DIGEST=sha256:fe6be2606808cc1482e111fd15b3789666fdf9e2b576f13f8be71ba74d3188ac
+            GRYPE_ENGINE_DIGEST=sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
           tags: |
             ghcr.io/${{ github.repository_owner }}/craevidence:${{ needs.validate-release.outputs.version }}
 
