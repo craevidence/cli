@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.13.1] - 2026-12-24
+
+### Changed
+
+- The bundled Grype engine moves from CRA Evidence v0.122.1-p1 to v0.122.1-p2.
+  The engine release craevidence-v0.122.1-p2 is built with Go 1.26.12 for its
+  security fixes in the Go standard library.
+- Release pipeline: the build verifies the signature of the bundled engine image
+  against its release workflow before it extracts the engine. A failed check stops
+  the build.
+- The hardened Python 3.14 builder and runtime base-image digests are refreshed and
+  remain pinned by digest.
+
 ## [4.13.0] - 2026-11-29
 
 ### Added
@@ -1107,7 +1120,8 @@ for the bundled tool and base image updates.
 _The public release history starts at 3.6.0. Earlier versions were internal
 development builds and are not itemized._
 
-[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.0...HEAD
+[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.1...HEAD
+[4.13.1]: https://github.com/craevidence/cli/compare/v4.13.0...v4.13.1
 [4.13.0]: https://github.com/craevidence/cli/compare/v4.12.0...v4.13.0
 [4.12.0]: https://github.com/craevidence/cli/compare/v4.11.1...v4.12.0
 [4.11.1]: https://github.com/craevidence/cli/compare/v4.11.0...v4.11.1
