@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.13.1] - 2026-12-24
+## [4.13.2] - 2026-12-24
 
 ### Changed
 
@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the build.
 - The hardened Python 3.14 builder and runtime base-image digests are refreshed and
   remain pinned by digest.
+
+## [4.13.1] - 2026-12-24
+
+Not published. The release stopped at its base-image freshness check before any
+package or image was published. Its changes are released in 4.13.2.
 
 ## [4.13.0] - 2026-11-29
 
@@ -1120,7 +1125,8 @@ for the bundled tool and base image updates.
 _The public release history starts at 3.6.0. Earlier versions were internal
 development builds and are not itemized._
 
-[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.1...HEAD
+[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.2...HEAD
+[4.13.2]: https://github.com/craevidence/cli/compare/v4.13.1...v4.13.2
 [4.13.1]: https://github.com/craevidence/cli/compare/v4.13.0...v4.13.1
 [4.13.0]: https://github.com/craevidence/cli/compare/v4.12.0...v4.13.0
 [4.12.0]: https://github.com/craevidence/cli/compare/v4.11.1...v4.12.0

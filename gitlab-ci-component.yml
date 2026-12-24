@@ -4,7 +4,7 @@
 # Include in your .gitlab-ci.yml:
 #
 #   include:
-#     - remote: 'https://raw.githubusercontent.com/craevidence/cli/v4.13.1/gitlab-ci-component.yml'
+#     - remote: 'https://raw.githubusercontent.com/craevidence/cli/v4.13.2/gitlab-ci-component.yml'
 #       inputs:
 #         product: my-product
 #         version: $CI_COMMIT_TAG
@@ -186,11 +186,11 @@ spec:
         exit 1
       fi
 
-      CLI_VERSION="4.13.1"
-      CLI_WHEEL_SHA256_MANYLINUX_X86_64="2aafcbcbd84319368947f68f8dbd5997aae9c466df1856906c0abb574d2ab667"
-      CLI_WHEEL_SHA256_MUSLLINUX_X86_64="abe811d3f2c37edb96c6f5c407686b7742c1d03211cc8ffe107d9bccb96a538a"
-      CLI_WHEEL_SHA256_MANYLINUX_AARCH64="99129460cd7e6a097a85e8c09ecb20cadcde1ab05954c9d2f5d27c7a1c657341"
-      CLI_WHEEL_SHA256_MUSLLINUX_AARCH64="fe31fcd171b2778a816579c4088e168d614eb1e370f61d3b0a1d6eca28280ca8"
+      CLI_VERSION="4.13.2"
+      CLI_WHEEL_SHA256_MANYLINUX_X86_64="afcba2ad55b37f33fbcdd14fe0c057d2fc1f729dc7aa66ed590bd03b1ef6ec12"
+      CLI_WHEEL_SHA256_MUSLLINUX_X86_64="a5a17430fa9efb265ac8b797090a22423a8c2ac6a90d61daf59907fcaf1fc1dc"
+      CLI_WHEEL_SHA256_MANYLINUX_AARCH64="a53f4dcaec08e4a05275cc9dc47c477385c5139ee7d572920b10405061a3cf81"
+      CLI_WHEEL_SHA256_MUSLLINUX_AARCH64="ffdf02f11a59b3a7cfcaeef0e46b194d892bb2f7be83a2ed5cd04762d6add27d"
       python -m pip download --no-deps --only-binary :all: "craevidence==${CLI_VERSION}" -d /tmp/craevidence-dist
       CLI_WHEEL=$(find /tmp/craevidence-dist -maxdepth 1 -type f -name "craevidence-${CLI_VERSION}-*.whl")
       [ -n "${CLI_WHEEL}" ] && [ "$(printf '%s\n' "${CLI_WHEEL}" | wc -l)" -eq 1 ]
@@ -370,11 +370,11 @@ cra-evidence-upload:
   script:
     - |
       set -eu
-      CLI_VERSION="4.13.1"
-      CLI_WHEEL_SHA256_MANYLINUX_X86_64="2aafcbcbd84319368947f68f8dbd5997aae9c466df1856906c0abb574d2ab667"
-      CLI_WHEEL_SHA256_MUSLLINUX_X86_64="abe811d3f2c37edb96c6f5c407686b7742c1d03211cc8ffe107d9bccb96a538a"
-      CLI_WHEEL_SHA256_MANYLINUX_AARCH64="99129460cd7e6a097a85e8c09ecb20cadcde1ab05954c9d2f5d27c7a1c657341"
-      CLI_WHEEL_SHA256_MUSLLINUX_AARCH64="fe31fcd171b2778a816579c4088e168d614eb1e370f61d3b0a1d6eca28280ca8"
+      CLI_VERSION="4.13.2"
+      CLI_WHEEL_SHA256_MANYLINUX_X86_64="afcba2ad55b37f33fbcdd14fe0c057d2fc1f729dc7aa66ed590bd03b1ef6ec12"
+      CLI_WHEEL_SHA256_MUSLLINUX_X86_64="a5a17430fa9efb265ac8b797090a22423a8c2ac6a90d61daf59907fcaf1fc1dc"
+      CLI_WHEEL_SHA256_MANYLINUX_AARCH64="a53f4dcaec08e4a05275cc9dc47c477385c5139ee7d572920b10405061a3cf81"
+      CLI_WHEEL_SHA256_MUSLLINUX_AARCH64="ffdf02f11a59b3a7cfcaeef0e46b194d892bb2f7be83a2ed5cd04762d6add27d"
       python -m pip download --no-deps --only-binary :all: "craevidence==${CLI_VERSION}" -d /tmp/craevidence-dist
       CLI_WHEEL=$(find /tmp/craevidence-dist -maxdepth 1 -type f -name "craevidence-${CLI_VERSION}-*.whl")
       [ -n "${CLI_WHEEL}" ] && [ "$(printf '%s\n' "${CLI_WHEEL}" | wc -l)" -eq 1 ]
