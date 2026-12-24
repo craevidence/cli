@@ -59,10 +59,10 @@ ARG GRYPE_ENGINE_REGISTRY
 ARG GRYPE_ENGINE_DIGEST=sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
 ARG GRYPE_ENGINE_IMAGE=${GRYPE_ENGINE_REGISTRY}/craevidence/grype-engine@${GRYPE_ENGINE_DIGEST}
 
-ARG BASE_IMAGE_BUILDER=dhi.io/python:3.14-dev@sha256:d57d6bd538df965b1ccf7869a248d11916db1ba55faa2f113d7263f84169835f
+ARG BASE_IMAGE_BUILDER=dhi.io/python:3.14-dev@sha256:2d7d46645faf564051fb39c5cdff3b190157895c284e49b6f3ebe9af031d36eb
 # Declared here (before the first FROM) because Docker only resolves ARGs in
 # FROM lines when they are global; a stage-scoped ARG cannot feed a FROM.
-ARG BASE_IMAGE=dhi.io/python:3.14@sha256:d08a9ce2be10e6896abb6bbb3b08e9acd37e84a5a96b3c7a08fd3f78f07d6b09
+ARG BASE_IMAGE=dhi.io/python:3.14@sha256:bf4416bd7ce36caca8adbcca7d0f1266e908da7d12f9418dd5048b2af7162833
 FROM ${GRYPE_ENGINE_IMAGE} AS grype-engine
 
 FROM ${BASE_IMAGE_BUILDER} AS builder
