@@ -14,16 +14,16 @@
 # a rebuilt CRA Evidence engine, with a reviewed waiver in grype.yaml only if
 # neither exists yet.
 #
-# Current review: 2026-12-23, local 4.13.1 AMD64 build.
-# Bundled engine: craevidence-v0.122.1-p2 (Go 1.26.12).
-# BASE_IMAGE_BUILDER: dhi.io/python:3.14-dev@sha256:d57d6bd538df965b1ccf7869a248d11916db1ba55faa2f113d7263f84169835f
-# BASE_IMAGE: dhi.io/python:3.14@sha256:d08a9ce2be10e6896abb6bbb3b08e9acd37e84a5a96b3c7a08fd3f78f07d6b09
-# amd64 image ID: sha256:6dd3dbe0a57e1f9877d8739f1f46a42ea54c0be3e8f7b98f0dafb49612b54baf
-# amd64 JSON SHA-256: dda64fe330166e127c3c69af75f52dd58034f35d1c59cbeb9567d1f19ccbebd2
-# amd64 rows: 247 reported, 837 ignored by scanner defaults.
+# Current review: 2026-12-28, local 4.13.3 AMD64 build.
+# Bundled engine: craevidence-v0.122.1-p3 (Go 1.26.12).
+# BASE_IMAGE_BUILDER: dhi.io/python:3.14-dev@sha256:2d7d46645faf564051fb39c5cdff3b190157895c284e49b6f3ebe9af031d36eb
+# BASE_IMAGE: dhi.io/python:3.14@sha256:bf4416bd7ce36caca8adbcca7d0f1266e908da7d12f9418dd5048b2af7162833
+# amd64 image ID: sha256:4f9772b9d9b79641ad9dd90847ba718dd5624d99bb90c05669bbd03aefd3f406
+# amd64 JSON SHA-256: ef179be1817ee9173d768bc1fe31f0a922bd68acdda9f5d2a731fb38f280898e
+# amd64 rows: 285 reported, 835 ignored by scanner defaults.
 # arm64: not scanned in this review.
-# Grype 0.116.1, database v6.1.11 built 2026-12-23T06:20:21Z.
-# Database archive SHA-256: f5ff66784f60a71d5f4137e0f2cbb8b8e53798a3ccbe85f587c7d8de7c7a4b77
+# Grype 0.116.1, database v6.1.11 built 2026-12-27T06:18:46Z.
+# Database archive SHA-256: c44db1129bc754f6cd6534a80e6296f3853c4adb62853f6032b5469856e77a75
 # Full JSON inventory uses default scanner rules and no user waivers.
 
 watchlist:
@@ -81,7 +81,7 @@ watchlist:
       advisories:
         - { id: CVE-2025-6141, severity: Medium, fix_state: wont-fix }
         - { id: CVE-2025-69720, severity: High, fix_state: wont-fix }
-    - package: libsqlite3-0 3.46.1-7+deb13u2+dhi9
+    - package: libsqlite3-0 3.46.1-7+deb13u2+dhi10
       advisories:
         - { id: CVE-2021-45346, severity: Negligible, fix_state: not-fixed }
         - { id: CVE-2025-70873, severity: Negligible, fix_state: not-fixed }
@@ -112,6 +112,25 @@ watchlist:
         - { id: CVE-2026-156333, severity: Medium, fix_state: wont-fix }
         - { id: CVE-2026-156334, severity: Medium, fix_state: wont-fix }
         - { id: CVE-2026-156335, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159445, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159446, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159447, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159448, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159449, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159450, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159451, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159452, severity: High, fix_state: wont-fix }
+        - { id: CVE-2026-159453, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159454, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159455, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159456, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159457, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159458, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159459, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159460, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159502, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159503, severity: Medium, fix_state: wont-fix }
+        - { id: CVE-2026-159504, severity: Medium, fix_state: wont-fix }
         - { id: CVE-2026-50812, severity: Medium, fix_state: wont-fix }
         - { id: CVE-2026-50813, severity: Medium, fix_state: wont-fix }
     - package: libssl3t64 3.5.10-1~deb13u1+dhi1
@@ -156,7 +175,7 @@ watchlist:
         - { id: GHSA-8r27-mm5g-38ww, severity: High, fix_state: not-fixed }
 
   # Grype 0.111.0 fixed findings. This inventory does not control the gate.
-  # The 2026-12-23 comparison reports none.
+  # The 2026-12-28 comparison reports none.
   comparison_inventory: []
 
 # The 4.12.0 review below records the previous release.

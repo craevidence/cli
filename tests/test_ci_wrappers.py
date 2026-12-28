@@ -1,9 +1,13 @@
 """Tests for customer-facing CI wrapper metadata."""
 
+import base64
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -355,7 +359,8 @@ def test_all_engine_image_pins_use_the_dockerfile_digest():
 
 def test_engine_image_signature_is_verified_before_its_payload_is_used():
     """Fails when the engine is extracted or built without a signature check
-    bound to the engine release workflow, when the check runs after the
+    bound to one exact engine release and its source commit, when the release
+    is not the one the changelog names last, when the check runs after the
     payload is copied, when a failed check can be ignored, or when a publish
     job can run without the job that performs the check."""
     workflow = yaml.safe_load(
@@ -369,20 +374,26 @@ def test_engine_image_signature_is_verified_before_its_payload_is_used():
     script = extract["run"]
     lines = [line.strip() for line in script.splitlines()]
 
-    assert extract["env"]["ENGINE_SIGNER_IDENTITY_REGEX"] == (
-        r"^https://github\.com/craevidence/grype/\.github/workflows/craev-release\.yml"
-        r"@refs/tags/craevidence/v[0-9]+\.[0-9]+\.[0-9]+-p[0-9]+$"
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    release = re.search(
+        r"The bundled Grype engine moves from CRA Evidence \S+ to (v\S+-p\d+)\.",
+        changelog,
+    ).group(1)
+    assert extract["env"]["ENGINE_SIGNER_IDENTITY"] == (
+        "https://github.com/craevidence/grype/.github/workflows/craev-release.yml"
+        f"@refs/tags/craevidence/{release}"
     )
+    assert re.fullmatch(r"[0-9a-f]{40}", extract["env"]["ENGINE_SOURCE_COMMIT"])
     assert (
         extract["env"]["ENGINE_OIDC_ISSUER"]
         == "https://token.actions.githubusercontent.com"
     )
     assert lines[0] == "set -euo pipefail"
     verify = lines.index("cosign verify \\")
-    verify_command = " ".join(lines[verify : verify + 4])
+    verify_command = " ".join(lines[verify : verify + 5])
+    assert '--certificate-identity "${ENGINE_SIGNER_IDENTITY}"' in verify_command
     assert (
-        '--certificate-identity-regexp "${ENGINE_SIGNER_IDENTITY_REGEX}"'
-        in verify_command
+        '--certificate-github-workflow-sha "${ENGINE_SOURCE_COMMIT}"' in verify_command
     )
     assert '--certificate-oidc-issuer "${ENGINE_OIDC_ISSUER}"' in verify_command
     assert verify_command.endswith('"${ENGINE_IMAGE}" >/dev/null')
@@ -406,6 +417,100 @@ def test_engine_image_signature_is_verified_before_its_payload_is_used():
     assert extract_index < names.index("Build CLI Docker image")
     assert "build-and-sbom" in jobs["publish-images"]["needs"]
     assert "build-and-sbom" in jobs["publish-pypi"]["needs"]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [None, "ref", "version", "commit", "digest", "missing"],
+)
+def test_engine_provenance_names_the_pinned_release(tmp_path, changed):
+    """Runs the extraction script with stubbed tools. Fails when the build goes on
+    although the provenance is missing or names another release, version, commit
+    or image."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    extract = next(
+        step
+        for step in workflow["jobs"]["build-and-sbom"]["steps"]
+        if step.get("name") == "Extract the promoted engine payload"
+    )
+    release = extract["env"]["ENGINE_SIGNER_IDENTITY"].rpartition("/")[2]
+    named = {
+        "ref": f"refs/tags/craevidence/{release}",
+        "version": f"craevidence-{release}",
+        "commit": extract["env"]["ENGINE_SOURCE_COMMIT"],
+        "digest": extract["env"]["ENGINE_DIGEST"].removeprefix("sha256:"),
+    }
+    if changed in named:
+        named[changed] = "another"
+    statement = {
+        "subject": [{"digest": {"sha256": named["digest"]}}],
+        "predicate": {
+            "buildDefinition": {
+                "externalParameters": {"workflow": {"ref": named["ref"]}},
+                "internalParameters": {"version": named["version"]},
+                "resolvedDependencies": [{"digest": {"gitCommit": named["commit"]}}],
+            }
+        },
+    }
+    payload = base64.b64encode(json.dumps(statement).encode()).decode()
+    attestation = tmp_path / "attestation.json"
+    attestation.write_text(
+        "" if changed == "missing" else json.dumps({"payload": payload}),
+        encoding="utf-8",
+    )
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "cosign").write_text(
+        f'#!/bin/sh\n[ "$1" != verify-attestation ] || cat "{attestation}"\n',
+        encoding="utf-8",
+    )
+    (tools / "docker").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "  create) echo container ;;\n"
+        '  cp) : > "$3/SHA256SUMS" ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    env = {
+        **os.environ,
+        **extract["env"],
+        "ENGINE_REGISTRY": "registry.example",
+        "RUNNER_TEMP": str(tmp_path),
+        "PATH": f"{tools}:{os.environ['PATH']}",
+    }
+
+    result = subprocess.run(  # noqa: S603
+        ["bash", "-c", extract["run"]],  # noqa: S607
+        env=env,
+        check=False,
+    )
+
+    extracted = tmp_path / "craevidence-promoted-engine" / "IMAGE_DIGEST"
+    assert (result.returncode == 0) is (changed is None)
+    assert extracted.exists() is (changed is None)
+
+
+def test_a_resume_with_another_engine_stops_before_it_publishes():
+    """Fails when a reused image skips the engine comparison, or when a step that
+    publishes comes before it."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["publish-images"]["steps"]
+    bind = next(
+        index
+        for index, step in enumerate(steps)
+        if step.get("name") == "Bind the release image engine to the release source"
+    )
+    assert "if" not in steps[bind]
+    assert "continue-on-error" not in steps[bind]
+    before = " ".join(json.dumps(step) for step in steps[:bind])
+    assert not re.search(r"gh release|crane copy|cosign|build-push-action|login", before)
 
 
 def test_engine_image_has_no_private_registry_default():

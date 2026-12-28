@@ -227,8 +227,10 @@ jobs:
         if: steps.ecr-login.outcome == 'success'
         env:
           ENGINE_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          ENGINE_DIGEST: sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
-          ENGINE_SIGNER_IDENTITY_REGEX: '^https://github\.com/craevidence/grype/\.github/workflows/craev-release\.yml@refs/tags/craevidence/v[0-9]+\.[0-9]+\.[0-9]+-p[0-9]+$'
+          ENGINE_DIGEST: sha256:8839af50fed6a9e424b0cfbc212b53645f454ce9d9349d3706710146eb9d4f27
+          # The exact release and source commit of ENGINE_DIGEST: change the three together.
+          ENGINE_SIGNER_IDENTITY: https://github.com/craevidence/grype/.github/workflows/craev-release.yml@refs/tags/craevidence/v0.122.1-p3
+          ENGINE_SOURCE_COMMIT: 0e95153ba9f6e194be70e2bd6faaf77215064460
           ENGINE_OIDC_ISSUER: https://token.actions.githubusercontent.com
         run: |
           set -euo pipefail
@@ -237,9 +239,23 @@ jobs:
           mkdir -p "${payload}"
           docker pull "${ENGINE_IMAGE}" >/dev/null
           cosign verify \
-            --certificate-identity-regexp "${ENGINE_SIGNER_IDENTITY_REGEX}" \
+            --certificate-identity "${ENGINE_SIGNER_IDENTITY}" \
+            --certificate-github-workflow-sha "${ENGINE_SOURCE_COMMIT}" \
             --certificate-oidc-issuer "${ENGINE_OIDC_ISSUER}" \
             "${ENGINE_IMAGE}" >/dev/null
+          provenance=$(cosign verify-attestation --type slsaprovenance1 \
+            --certificate-identity "${ENGINE_SIGNER_IDENTITY}" \
+            --certificate-oidc-issuer "${ENGINE_OIDC_ISSUER}" \
+            "${ENGINE_IMAGE}")
+          release_ref="${ENGINE_SIGNER_IDENTITY##*@}"
+          jq -e -s --arg ref "${release_ref}" --arg version "craevidence-${release_ref##*/}" \
+            --arg commit "${ENGINE_SOURCE_COMMIT}" --arg digest "${ENGINE_DIGEST#sha256:}" '
+            length > 0 and all(.[]; .payload | @base64d | fromjson
+              | .subject[0].digest.sha256 == $digest
+                and .predicate.buildDefinition.externalParameters.workflow.ref == $ref
+                and .predicate.buildDefinition.internalParameters.version == $version
+                and .predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit == $commit)' \
+            <<< "${provenance}" >/dev/null
           container=$(docker create "${ENGINE_IMAGE}")
           if [ -z "${container}" ]; then
             echo "::error::could not create a container from the promoted engine image"
@@ -312,7 +328,7 @@ jobs:
       - name: Build CLI Docker image
         if: steps.ecr-login.outcome == 'success'
         env:
-          ENGINE_ARG: --build-arg GRYPE_ENGINE_REGISTRY=${{ steps.ecr-login.outputs.registry }} --build-arg GRYPE_ENGINE_DIGEST=sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
+          ENGINE_ARG: --build-arg GRYPE_ENGINE_REGISTRY=${{ steps.ecr-login.outputs.registry }} --build-arg GRYPE_ENGINE_DIGEST=sha256:8839af50fed6a9e424b0cfbc212b53645f454ce9d9349d3706710146eb9d4f27
         run: |
           if [ "${{ steps.dhi-login.outcome }}" = "success" ]; then
             docker build ${ENGINE_ARG} -t craevidence:${{ steps.version.outputs.version }} .
@@ -707,6 +723,24 @@ jobs:
           ref: ${{ needs.validate-release.outputs.source_sha }}
           path: release-src
 
+      # Runs for a reused image too: a resume after the pipeline moved to another
+      # engine stops here, before anything is published.
+      - name: Bind the release image engine to the release source
+        env:
+          ENGINE_DIGEST: sha256:8839af50fed6a9e424b0cfbc212b53645f454ce9d9349d3706710146eb9d4f27
+        run: |
+          set -euo pipefail
+          expected=$(sed -n 's|^ARG GRYPE_ENGINE_DIGEST=\(sha256:[a-f0-9]\{64\}\)$|\1|p' release-src/Dockerfile)
+          actual="${ENGINE_DIGEST}"
+          if [ -z "${expected}" ] || [ "$(printf '%s\n' "${expected}" | wc -l)" -ne 1 ]; then
+            echo "::error::release Dockerfile does not contain exactly one digest-pinned engine image"
+            exit 1
+          fi
+          if [ "${actual}" != "${expected}" ]; then
+            echo "::error::release image engine ${actual} does not match release source ${expected}"
+            exit 1
+          fi
+
       - name: Restore the verified Opengrep source payload
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -882,23 +916,6 @@ jobs:
         if: steps.existing.outputs.digest == ''
         run: bash scripts/check-dhi-base.sh --strict release-src/Dockerfile
 
-      - name: Bind the release image engine to the release source
-        if: steps.existing.outputs.digest == ''
-        env:
-          ENGINE_DIGEST: sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
-        run: |
-          set -euo pipefail
-          expected=$(sed -n 's|^ARG GRYPE_ENGINE_DIGEST=\(sha256:[a-f0-9]\{64\}\)$|\1|p' release-src/Dockerfile)
-          actual="${ENGINE_DIGEST}"
-          if [ -z "${expected}" ] || [ "$(printf '%s\n' "${expected}" | wc -l)" -ne 1 ]; then
-            echo "::error::release Dockerfile does not contain exactly one digest-pinned engine image"
-            exit 1
-          fi
-          if [ "${actual}" != "${expected}" ]; then
-            echo "::error::release image engine ${actual} does not match release source ${expected}"
-            exit 1
-          fi
-
       # One canonical multi-arch build, pushed to GHCR, and only on the first
       # run for this version. Docker Hub and Quay receive exact copies of this
       # index by digest, so every registry serves the same content-addressed
@@ -914,7 +931,7 @@ jobs:
           push: true
           build-args: |
             GRYPE_ENGINE_REGISTRY=${{ steps.ecr-login.outputs.registry }}
-            GRYPE_ENGINE_DIGEST=sha256:793d61a558620090347e7ab4604b7011de3bffc0f1c63cc4c29cc4cfba906f3e
+            GRYPE_ENGINE_DIGEST=sha256:8839af50fed6a9e424b0cfbc212b53645f454ce9d9349d3706710146eb9d4f27
           tags: |
             ghcr.io/${{ github.repository_owner }}/craevidence:${{ needs.validate-release.outputs.version }}
 
