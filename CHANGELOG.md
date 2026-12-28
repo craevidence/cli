@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.13.3] - 2026-12-28
+
+### Changed
+
+- The bundled Grype engine moves from CRA Evidence v0.122.1-p2 to v0.122.1-p3.
+- Release pipeline: the build accepts the bundled engine image only when its
+  signature and provenance name the exact engine release and source commit. Resuming a
+  release that bundles another engine stops before anything is published.
+
+### Fixed
+
+- Some vulnerabilities that were missed when an advisory lists several operating systems
+  are now reported. A scan of an operating-system image can report more findings.
+- The bundled engine reads the CPE 2.2 references of SPDX 2 documents, which it ignored
+  before.
+- Go program versions read from linker flags keep a dotted pre-release, such as
+  `2.0.0-beta.2.1`.
+
 ## [4.13.2] - 2026-12-24
 
 ### Changed
@@ -1125,7 +1143,8 @@ for the bundled tool and base image updates.
 _The public release history starts at 3.6.0. Earlier versions were internal
 development builds and are not itemized._
 
-[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.2...HEAD
+[Unreleased]: https://github.com/craevidence/cli/compare/v4.13.3...HEAD
+[4.13.3]: https://github.com/craevidence/cli/compare/v4.13.2...v4.13.3
 [4.13.2]: https://github.com/craevidence/cli/compare/v4.13.1...v4.13.2
 [4.13.1]: https://github.com/craevidence/cli/compare/v4.13.0...v4.13.1
 [4.13.0]: https://github.com/craevidence/cli/compare/v4.12.0...v4.13.0
